@@ -43,9 +43,10 @@ class Config:
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
-    # TTS
+    # Story & TTS
+    story_language: str = os.getenv("STORY_LANGUAGE", "hi")
     tts_provider: str = os.getenv("TTS_PROVIDER", "edge")
-    edge_tts_voice: str = os.getenv("EDGE_TTS_VOICE", "en-US-AnaNeural")
+    edge_tts_voice: str = os.getenv("EDGE_TTS_VOICE", "hi-IN-SwaraNeural")
     elevenlabs_api_key: str = os.getenv("ELEVENLABS_API_KEY", "")
     elevenlabs_voice_id: str = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "")

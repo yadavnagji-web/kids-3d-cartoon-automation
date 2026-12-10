@@ -167,7 +167,7 @@ class VideoAssembler:
                 str(bgm_wav),
                 "-filter_complex",
                 f"[0:a][1:a]amix=inputs=2:duration=first:dropout_transition=2,volume=1.3[aout];"
-                f"[0:v]subtitles='{srt_escaped}':force_style='FontName=Arial,FontSize=20,Bold=1,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BackColour=&H80000000,Outline=2,Shadow=1,Alignment=2,MarginV=55'[vout]",
+                f"[0:v]subtitles='{srt_escaped}':force_style='FontName=Nirmala UI,FontSize=20,Bold=1,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BackColour=&H80000000,Outline=2,Shadow=1,Alignment=2,MarginV=45'[vout]",
                 "-map",
                 "[vout]",
                 "-map",

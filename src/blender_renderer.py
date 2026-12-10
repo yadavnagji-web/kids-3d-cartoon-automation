@@ -51,8 +51,9 @@ class BlenderRenderer:
             raise RuntimeError("Blender executable not found on system.")
 
         w, h = self.config.video_resolution
-        # Render at fast EEVEE resolution/fps, then upscale smoothly in FFmpeg
-        render_w, render_h = (432, 768) if self.config.video_format == "shorts" else (768, 432)
+        # Render a seamless 4-second 3D animated loop per scene, then loop cleanly to match full narration duration
+        render_w, render_h = (432, 768) if self.config.video_format == "shorts" else (854, 480)
+        loop_duration = min(4.0, max(2.0, audio.duration_seconds))
 
         frames_dir = work_dir / f"blender_frames_{scene.scene_number:02d}"
         frames_dir.mkdir(parents=True, exist_ok=True)
@@ -61,11 +62,12 @@ class BlenderRenderer:
             json.dumps(
                 {
                     "scene_number": scene.scene_number,
-                    "duration": audio.duration_seconds,
+                    "duration": loop_duration,
                     "width": render_w,
                     "height": render_h,
                     "fps": fps,
                     "mood": scene.mood,
+                    "setting": getattr(scene, "setting", "home"),
                     "frames_dir": str(frames_dir),
                 }
             ),
@@ -84,12 +86,16 @@ class BlenderRenderer:
             [
                 "ffmpeg",
                 "-y",
+                "-stream_loop",
+                "-1",
                 "-framerate",
                 str(fps),
                 "-i",
                 str(frames_dir / "frame_%04d.png"),
                 "-i",
                 str(audio.audio_path),
+                "-t",
+                f"{audio.duration_seconds:.2f}",
                 "-vf",
                 f"fps=24,scale={w}:{h}:flags=lanczos,format=yuv420p",
                 "-c:v",

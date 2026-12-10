@@ -21,6 +21,7 @@ class Scene:
     narration: str
     visual_prompt: str
     mood: str
+    setting: str = "home"
 
 
 @dataclass
@@ -200,39 +201,55 @@ class StoryGenerator:
         self.config = config
 
     def generate_story(self, idea: ViralVideoIdea, dry_run: bool = False) -> StoryPackage:
-        if dry_run or not self.config.gemini_api_key or "your_gemini" in self.config.gemini_api_key:
+        has_gemini = bool(self.config.gemini_api_key) and "your_gemini" not in self.config.gemini_api_key
+        if not has_gemini:
             return _local_dynamic_story(idea)
 
         try:
             client = genai.Client(api_key=self.config.gemini_api_key)
-            scene_count = 5 if self.config.video_format == "shorts" else 8
+            is_landscape = self.config.video_format == "landscape"
+            scene_count = 18 if is_landscape else 6
+            word_target = (
+                "750 to 900 Hindi words (so the voiceover is at least 5 minutes long, about 42-50 Hindi words per scene)"
+                if is_landscape
+                else "100 to 130 words"
+            )
+            lang_instruction = (
+                "Write the title, description, tags, moral, and ALL scene narrations in natural, warm, kid-friendly HINDI (Devanagari script). Keep visual_prompt in English."
+                if self.config.story_language == "hi"
+                else "Write everything in natural, kid-friendly English."
+            )
 
             prompt = f"""
-You are an expert 3D Pixar-style children's story writer and YouTube Kids SEO strategist.
-Inspired by (but DO NOT copy) this viral video:
+You are an expert 3D Pixar / Homework Headquarters style children's story writer and YouTube Kids SEO strategist.
+Inspired by (but DO NOT copy) this viral video / channel theme:
 - Viral Title: {idea.title}
 - Niche: {idea.niche}
 - Reference Tags: {", ".join(idea.tags[:10])}
 
-Create a 100% ORIGINAL, heartwarming 3D cartoon moral story for kids (ages 3-8).
+Style Reference: Warm family, school, and friendship 3D animated stories like Homework Headquarters (relatable kid & family characters, cozy warm amber/cream/sky-blue color palette, emotional life lessons on kindness, teamwork, honesty, or helping family).
+{lang_instruction}
+
+Create a 100% ORIGINAL, heartwarming 3D cartoon moral story for kids (ages 5-11).
 Return ONLY valid JSON matching this exact schema:
 {{
   "title": "Catchy YouTube title under 90 chars",
   "description": "Engaging YouTube description with 5 relevant hashtags",
   "tags": ["12 to 15 SEO tags for YouTube"],
   "moral": "One sentence moral of the story",
-  "character_sheet": "Detailed consistent 3D Pixar-style character appearance description",
-  "thumbnail_prompt": "Vibrant 3D Pixar-style thumbnail scene description",
+  "character_sheet": "Detailed consistent 3D Pixar/Homework Headquarters style human kid & family character descriptions",
+  "thumbnail_prompt": "Vibrant warm 3D cartoon thumbnail scene description",
   "scenes": [
     {{
       "scene_number": 1,
-      "narration": "1-2 short, expressive sentences for voiceover (kid-friendly)",
-      "visual_prompt": "Detailed 3D Pixar-style scene prompt incorporating the exact character_sheet",
-      "mood": "warm|curious|exciting|heartwarming|joyful"
+      "narration": "Expressive storytelling narration for voiceover (3-4 sentences per scene for 5-minute stories)",
+      "visual_prompt": "Detailed 3D animated scene prompt incorporating the exact character_sheet and warm cozy colors",
+      "mood": "warm|curious|exciting|heartwarming|joyful",
+      "setting": "home|school|garden"
     }}
   ]
 }}
-Generate exactly {scene_count} scenes. Keep total narration around 90-130 words for Shorts or 220 words for landscape.
+Generate exactly {scene_count} scenes. Keep total narration around {word_target}.
 """
 
             response = client.models.generate_content(
@@ -241,6 +258,7 @@ Generate exactly {scene_count} scenes. Keep total narration around 90-130 words 
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
                     temperature=0.85,
+                    max_output_tokens=8192,
                 ),
             )
             raw_text = response.text.strip()
@@ -253,6 +271,7 @@ Generate exactly {scene_count} scenes. Keep total narration around 90-130 words 
                     narration=str(s["narration"]).strip(),
                     visual_prompt=str(s["visual_prompt"]).strip(),
                     mood=str(s.get("mood", "warm")),
+                    setting=str(s.get("setting", "home")),
                 )
                 for s in data["scenes"]
             ]
