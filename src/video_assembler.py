@@ -85,44 +85,46 @@ class VideoAssembler:
         audios: list[SceneAudio],
         work_dir: Path,
         output_video: Path,
+        prebuilt_segments: list[Path] | None = None,
     ) -> Path:
         work_dir.mkdir(parents=True, exist_ok=True)
         w, h = self.config.video_resolution
         fps = 30
-        segment_paths: list[Path] = []
+        segment_paths: list[Path] = list(prebuilt_segments) if prebuilt_segments else []
         total_duration = sum(a.duration_seconds for a in audios)
 
-        audio_map = {a.scene_number: a for a in audios}
-        for idx, vis in enumerate(visuals):
-            sa = audio_map[vis.scene_number]
-            seg_path = work_dir / f"seg_{vis.scene_number:02d}.mp4"
-            frames = max(30, int(round(sa.duration_seconds * fps)))
-            vf = _camera_motion_filter(idx, frames, w, h, fps)
+        if not segment_paths:
+            audio_map = {a.scene_number: a for a in audios}
+            for idx, vis in enumerate(visuals):
+                sa = audio_map[vis.scene_number]
+                seg_path = work_dir / f"seg_{vis.scene_number:02d}.mp4"
+                frames = max(30, int(round(sa.duration_seconds * fps)))
+                vf = _camera_motion_filter(idx, frames, w, h, fps)
 
-            cmd = [
-                "ffmpeg",
-                "-y",
-                "-loop",
-                "1",
-                "-i",
-                str(vis.image_path),
-                "-i",
-                str(sa.audio_path),
-                "-vf",
-                vf,
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "192k",
-                "-shortest",
-                str(seg_path),
-            ]
-            subprocess.run(cmd, check=True, capture_output=True)
-            segment_paths.append(seg_path)
+                cmd = [
+                    "ffmpeg",
+                    "-y",
+                    "-loop",
+                    "1",
+                    "-i",
+                    str(vis.image_path),
+                    "-i",
+                    str(sa.audio_path),
+                    "-vf",
+                    vf,
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "veryfast",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "192k",
+                    "-shortest",
+                    str(seg_path),
+                ]
+                subprocess.run(cmd, check=True, capture_output=True)
+                segment_paths.append(seg_path)
 
         concat_file = work_dir / "concat.txt"
         concat_file.write_text(

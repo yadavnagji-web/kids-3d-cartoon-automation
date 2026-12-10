@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from config import load_config
+from src.blender_renderer import BlenderRenderer
 from src.quota_manager import QuotaManager
 from src.story_generator import StoryGenerator
 from src.trend_finder import TrendFinder
@@ -58,6 +59,7 @@ def run_pipeline(mode: str = "once", dry_run: bool = False, auth_only: bool = Fa
     story_gen = StoryGenerator(cfg)
     voice_gen = VoiceGenerator(cfg)
     visual_gen = VisualGenerator(cfg)
+    blender_renderer = BlenderRenderer(cfg)
     assembler = VideoAssembler(cfg)
 
     print(f"Searching viral kids 3D cartoon ideas (target count: {target_count})...")
@@ -76,9 +78,25 @@ def run_pipeline(mode: str = "once", dry_run: bool = False, auth_only: bool = Fa
         assets_work = job_dir / "work"
 
         audios = voice_gen.generate_scene_audio(story.scenes, assets_work)
-        visuals = visual_gen.generate_scene_visuals(story, assets_work, dry_run=dry_run)
-        thumbnail_path = visual_gen.generate_thumbnail(story, job_dir / "thumbnail.png", dry_run=dry_run)
-        final_video = assembler.assemble(visuals, audios, assets_work, job_dir / "final_video.mp4")
+        if cfg.visual_provider == "blender_3d" and blender_renderer.is_available():
+            prebuilt_segments = [
+                blender_renderer.render_scene_segment(scene, audio, assets_work)
+                for scene, audio in zip(story.scenes, audios)
+            ]
+            first_frame = assets_work / "blender_frames_01" / "frame_0012.png"
+            if first_frame.exists():
+                thumbnail_path = blender_renderer.create_thumbnail_from_frame(
+                    story, first_frame, job_dir / "thumbnail.png"
+                )
+            else:
+                thumbnail_path = visual_gen.generate_thumbnail(story, job_dir / "thumbnail.png", dry_run=dry_run)
+            final_video = assembler.assemble(
+                [], audios, assets_work, job_dir / "final_video.mp4", prebuilt_segments=prebuilt_segments
+            )
+        else:
+            visuals = visual_gen.generate_scene_visuals(story, assets_work, dry_run=dry_run)
+            thumbnail_path = visual_gen.generate_thumbnail(story, job_dir / "thumbnail.png", dry_run=dry_run)
+            final_video = assembler.assemble(visuals, audios, assets_work, job_dir / "final_video.mp4")
 
         print(f"Video rendered: {final_video}")
         video_id = uploader.upload(final_video, thumbnail_path, story, dry_run=dry_run)

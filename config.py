@@ -51,7 +51,7 @@ class Config:
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
 
     # Visuals
-    visual_provider: str = os.getenv("VISUAL_PROVIDER", "pollinations_3d")
+    visual_provider: str = os.getenv("VISUAL_PROVIDER", "blender_3d")
     fal_key: str = os.getenv("FAL_KEY", "")
 
     # Video Format
