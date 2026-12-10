@@ -177,13 +177,21 @@ class VisualGenerator:
             visuals.append(SceneVisual(scene_number=scene.scene_number, image_path=out_path))
         return visuals
 
+    def _overlay_logo(self, img: Image.Image) -> Image.Image:
+        logo_path = self.config.logo_path
+        if not logo_path.exists():
+            return img
+        logo = Image.open(logo_path).convert("RGBA").resize((170, 170), Image.Resampling.LANCZOS)
+        base = img.convert("RGBA")
+        base.paste(logo, (base.width - 195, 25), logo)
+        return base.convert("RGB")
+
     def generate_thumbnail(self, story: StoryPackage, out_path: Path, dry_run: bool = False) -> Path:
         base_seed = int(hashlib.md5(story.title.encode("utf-8")).hexdigest()[:6], 16)
         provider = self.config.visual_provider.lower()
-        if provider in ("pollinations_3d", "gemini_imagen"):
+        if provider in ("pollinations_3d", "gemini_imagen", "vertex_veo"):
             try:
                 self._pollinations_generate(story.thumbnail_prompt, 1280, 720, base_seed + 99, out_path)
-                # Overlay bold YouTube title banner at bottom
                 img = Image.open(out_path).convert("RGBA")
                 overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
                 odraw = ImageDraw.Draw(overlay)
@@ -193,8 +201,12 @@ class VisualGenerator:
                 font = _load_font(54)
                 short_title = story.title.split("|")[0].strip()
                 draw.text((48, 595), short_title[:36], fill=(255, 225, 65), font=font)
+                img = self._overlay_logo(img)
                 img.save(out_path, format="PNG")
                 return out_path
             except Exception as exc:
                 print(f"Thumbnail fallback: {exc}")
-        return _render_local_3d_card(1280, 720, story.title, story.moral, "joyful", out_path, badge="3D KIDS STORY")
+        fallback_path = _render_local_3d_card(1280, 720, story.title, story.moral, "joyful", out_path, badge="3D KIDS STORY")
+        img = self._overlay_logo(Image.open(fallback_path))
+        img.save(fallback_path, format="PNG")
+        return fallback_path

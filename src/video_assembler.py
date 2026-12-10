@@ -151,23 +151,40 @@ class VideoAssembler:
             capture_output=True,
         )
 
-        # Mix gentle background music + burn in kids-friendly subtitles
+        # Mix gentle background music + optional subtitles + persistent corner logo
         bgm_wav = self._generate_soft_music(total_duration + 1.0, work_dir / "bgm.wav")
-        srt_path = self._write_srt(audios, work_dir / "subtitles.srt")
-        srt_escaped = srt_path.as_posix().replace(":", "\\:")
         output_video.parent.mkdir(parents=True, exist_ok=True)
+
+        has_logo = self.config.logo_path.exists()
+        inputs = ["-i", str(merged_raw), "-i", str(bgm_wav)]
+        if has_logo:
+            inputs.extend(["-i", str(self.config.logo_path)])
+
+        v_chain = "[0:v]"
+        filter_parts = [f"[0:a][1:a]amix=inputs=2:duration=first:dropout_transition=2,volume=1.3[aout]"]
+
+        if self.config.burn_subtitles:
+            srt_path = self._write_srt(audios, work_dir / "subtitles.srt")
+            srt_escaped = srt_path.as_posix().replace(":", "\\:")
+            filter_parts.append(
+                f"{v_chain}subtitles='{srt_escaped}':force_style='FontName=Nirmala UI,FontSize=20,Bold=1,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BackColour=&H80000000,Outline=2,Shadow=1,Alignment=2,MarginV=45'[vsub]"
+            )
+            v_chain = "[vsub]"
+
+        if has_logo:
+            logo_size = max(110, w // 12)
+            filter_parts.append(f"[2:v]scale={logo_size}:{logo_size}[logo]")
+            filter_parts.append(f"{v_chain}[logo]overlay=W-w-28:28[vout]")
+        else:
+            filter_parts.append(f"{v_chain}copy[vout]")
 
         subprocess.run(
             [
                 "ffmpeg",
                 "-y",
-                "-i",
-                str(merged_raw),
-                "-i",
-                str(bgm_wav),
+                *inputs,
                 "-filter_complex",
-                f"[0:a][1:a]amix=inputs=2:duration=first:dropout_transition=2,volume=1.3[aout];"
-                f"[0:v]subtitles='{srt_escaped}':force_style='FontName=Nirmala UI,FontSize=20,Bold=1,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BackColour=&H80000000,Outline=2,Shadow=1,Alignment=2,MarginV=45'[vout]",
+                ";".join(filter_parts),
                 "-map",
                 "[vout]",
                 "-map",

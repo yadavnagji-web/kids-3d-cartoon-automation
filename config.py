@@ -63,6 +63,8 @@ class Config:
 
     # Video Format
     video_format: str = os.getenv("VIDEO_FORMAT", "shorts")
+    burn_subtitles: bool = os.getenv("BURN_SUBTITLES", "false").lower() == "true"
+    logo_path: Path = BASE_DIR / os.getenv("LOGO_PATH", "assets/logo.png")
     target_niches: list[str] = field(
         default_factory=lambda: [
             n.strip()
