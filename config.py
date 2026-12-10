@@ -59,7 +59,7 @@ class Config:
     vertex_credentials_file: Path = BASE_DIR / os.getenv(
         "VERTEX_CREDENTIALS_FILE", "vertex_service_account.json"
     )
-    veo_model: str = os.getenv("VEO_MODEL", "veo-2.0-generate-001")
+    veo_model: str = os.getenv("VEO_MODEL", "veo-3.1-generate-001")
 
     # Video Format
     video_format: str = os.getenv("VIDEO_FORMAT", "shorts")
