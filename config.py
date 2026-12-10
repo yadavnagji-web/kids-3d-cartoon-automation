@@ -54,6 +54,12 @@ class Config:
     # Visuals
     visual_provider: str = os.getenv("VISUAL_PROVIDER", "blender_3d")
     fal_key: str = os.getenv("FAL_KEY", "")
+    vertex_project: str = os.getenv("GOOGLE_CLOUD_PROJECT", "stha-study-ai")
+    vertex_location: str = os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1")
+    vertex_credentials_file: Path = BASE_DIR / os.getenv(
+        "VERTEX_CREDENTIALS_FILE", "vertex_service_account.json"
+    )
+    veo_model: str = os.getenv("VEO_MODEL", "veo-2.0-generate-001")
 
     # Video Format
     video_format: str = os.getenv("VIDEO_FORMAT", "shorts")

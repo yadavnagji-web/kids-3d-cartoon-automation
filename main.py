@@ -14,6 +14,7 @@ from src.blender_renderer import BlenderRenderer
 from src.quota_manager import QuotaManager
 from src.story_generator import StoryGenerator
 from src.trend_finder import TrendFinder
+from src.veo_generator import VeoVideoGenerator
 from src.video_assembler import VideoAssembler
 from src.visual_generator import VisualGenerator
 from src.voice_generator import VoiceGenerator
@@ -60,6 +61,7 @@ def run_pipeline(mode: str = "once", dry_run: bool = False, auth_only: bool = Fa
     voice_gen = VoiceGenerator(cfg)
     visual_gen = VisualGenerator(cfg)
     blender_renderer = BlenderRenderer(cfg)
+    veo_gen = VeoVideoGenerator(cfg)
     assembler = VideoAssembler(cfg)
 
     print(f"Searching viral kids 3D cartoon ideas (target count: {target_count})...")
@@ -78,7 +80,16 @@ def run_pipeline(mode: str = "once", dry_run: bool = False, auth_only: bool = Fa
         assets_work = job_dir / "work"
 
         audios = voice_gen.generate_scene_audio(story.scenes, assets_work)
-        if cfg.visual_provider == "blender_3d" and blender_renderer.is_available():
+        if cfg.visual_provider == "vertex_veo":
+            prebuilt_segments = [
+                veo_gen.generate_scene_segment(scene, audio, assets_work)
+                for scene, audio in zip(story.scenes, audios)
+            ]
+            thumbnail_path = visual_gen.generate_thumbnail(story, job_dir / "thumbnail.png", dry_run=dry_run)
+            final_video = assembler.assemble(
+                [], audios, assets_work, job_dir / "final_video.mp4", prebuilt_segments=prebuilt_segments
+            )
+        elif cfg.visual_provider == "blender_3d" and blender_renderer.is_available():
             prebuilt_segments = [
                 blender_renderer.render_scene_segment(scene, audio, assets_work)
                 for scene, audio in zip(story.scenes, audios)
