@@ -1,0 +1,26 @@
+# Virtual environment & Python cache
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Secrets & Credentials (NEVER commit these!)
+.env
+client_secrets.json
+client_secret*.json
+token.json
+*.pem
+*.key
+
+# Runtime data & generated media
+data/
+output/
+logs/
+*.mp4
+*.mp3
+*.wav
+*.png
+*.jpg
+!assets/*.png
+!assets/*.jpg

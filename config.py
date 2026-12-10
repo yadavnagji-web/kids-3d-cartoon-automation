@@ -1,0 +1,83 @@
+"""Centralized configuration and YouTube Data API v3 quota constants."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
+
+
+# YouTube Data API v3 official unit costs
+QUOTA_COSTS = {
+    "search.list": 100,
+    "videos.list": 1,
+    "channels.list": 1,
+    "videos.insert": 1600,
+    "thumbnails.set": 50,
+}
+
+
+@dataclass(frozen=True)
+class Config:
+    base_dir: Path = BASE_DIR
+    data_dir: Path = BASE_DIR / "data"
+    output_dir: Path = BASE_DIR / "output"
+    assets_dir: Path = BASE_DIR / "assets"
+    db_path: Path = BASE_DIR / "data" / "state.db"
+
+    # YouTube
+    youtube_api_key: str = os.getenv("YOUTUBE_API_KEY", "")
+    youtube_client_secrets: Path = BASE_DIR / os.getenv("YOUTUBE_CLIENT_SECRETS_FILE", "client_secrets.json")
+    youtube_token_file: Path = BASE_DIR / os.getenv("YOUTUBE_TOKEN_FILE", "token.json")
+    youtube_daily_quota_limit: int = int(os.getenv("YOUTUBE_DAILY_QUOTA_LIMIT", "10000"))
+    max_videos_per_day: int = int(os.getenv("MAX_VIDEOS_PER_DAY", "5"))
+    youtube_privacy_status: str = os.getenv("YOUTUBE_PRIVACY_STATUS", "private")
+    youtube_made_for_kids: bool = os.getenv("YOUTUBE_MADE_FOR_KIDS", "true").lower() == "true"
+    youtube_contains_synthetic_media: bool = os.getenv("YOUTUBE_CONTAINS_SYNTHETIC_MEDIA", "true").lower() == "true"
+
+    # Gemini
+    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
+    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+
+    # TTS
+    tts_provider: str = os.getenv("TTS_PROVIDER", "edge")
+    edge_tts_voice: str = os.getenv("EDGE_TTS_VOICE", "en-US-AnaNeural")
+    elevenlabs_api_key: str = os.getenv("ELEVENLABS_API_KEY", "")
+    elevenlabs_voice_id: str = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
+    openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
+
+    # Visuals
+    visual_provider: str = os.getenv("VISUAL_PROVIDER", "local_3d_kenburns")
+    fal_key: str = os.getenv("FAL_KEY", "")
+
+    # Video Format
+    video_format: str = os.getenv("VIDEO_FORMAT", "shorts")
+    target_niches: list[str] = field(
+        default_factory=lambda: [
+            n.strip()
+            for n in os.getenv(
+                "TARGET_NICHES",
+                "3d kids bedtime story,3d cartoon moral story for kids,pixar style kids story",
+            ).split(",")
+            if n.strip()
+        ]
+    )
+
+    @property
+    def video_resolution(self) -> tuple[int, int]:
+        return (1080, 1920) if self.video_format == "shorts" else (1920, 1080)
+
+    def ensure_dirs(self) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        self.assets_dir.mkdir(parents=True, exist_ok=True)
+
+
+def load_config() -> Config:
+    cfg = Config()
+    cfg.ensure_dirs()
+    return cfg

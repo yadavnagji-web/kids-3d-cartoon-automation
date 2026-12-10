@@ -1,0 +1,144 @@
+"""SQLite-backed YouTube Data API v3 quota manager and history tracker."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from config import QUOTA_COSTS
+
+# YouTube Data API resets daily at midnight Pacific Time
+PT_TZ = ZoneInfo("America/Los_Angeles")
+COST_PER_VIDEO_CYCLE = (
+    QUOTA_COSTS["videos.insert"]
+    + QUOTA_COSTS["thumbnails.set"]
+    + QUOTA_COSTS["search.list"]
+    + QUOTA_COSTS["videos.list"]
+)  # 1600 + 50 + 100 + 1 = 1751 units
+
+
+def current_quota_day() -> str:
+    """Return today's date string in YouTube's quota timezone (Pacific Time)."""
+    return datetime.now(PT_TZ).strftime("%Y-%m-%d")
+
+
+class QuotaManager:
+    """Tracks daily YouTube API quota usage and processed/uploaded videos."""
+
+    def __init__(self, db_path: Path, daily_limit: int = 10000, max_videos_per_day: int = 5) -> None:
+        self.db_path = db_path
+        self.daily_limit = daily_limit
+        self.max_videos_per_day = max_videos_per_day
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        return sqlite3.connect(self.db_path)
+
+    def _init_db(self) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS quota_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    quota_day TEXT NOT NULL,
+                    operation TEXT NOT NULL,
+                    units INTEGER NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS video_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    source_video_id TEXT UNIQUE,
+                    source_title TEXT,
+                    niche TEXT,
+                    generated_title TEXT,
+                    uploaded_video_id TEXT,
+                    status TEXT NOT NULL,
+                    quota_day TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+
+    def record_usage(self, operation: str, units: int | None = None) -> int:
+        """Record YouTube API quota units consumed for an operation."""
+        cost = units if units is not None else QUOTA_COSTS.get(operation, 0)
+        day = current_quota_day()
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO quota_log (quota_day, operation, units, created_at) VALUES (?, ?, ?, ?)",
+                (day, operation, cost, now),
+            )
+        return cost
+
+    def get_used_today(self, day: str | None = None) -> int:
+        day = day or current_quota_day()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(SUM(units), 0) FROM quota_log WHERE quota_day = ?",
+                (day,),
+            ).fetchone()
+        return int(row[0]) if row else 0
+
+    def get_remaining_today(self, day: str | None = None) -> int:
+        return max(0, self.daily_limit - self.get_used_today(day))
+
+    def get_uploaded_count_today(self, day: str | None = None) -> int:
+        day = day or current_quota_day()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM video_history WHERE quota_day = ? AND status = 'uploaded'",
+                (day,),
+            ).fetchone()
+        return int(row[0]) if row else 0
+
+    def can_afford(self, units: int) -> bool:
+        return self.get_remaining_today() >= units
+
+    def max_videos_possible_today(self) -> int:
+        """Calculate how many more videos can be generated & uploaded today."""
+        remaining_quota = self.get_remaining_today()
+        by_quota = remaining_quota // COST_PER_VIDEO_CYCLE
+        remaining_cap = max(0, self.max_videos_per_day - self.get_uploaded_count_today())
+        return min(by_quota, remaining_cap)
+
+    def is_source_processed(self, source_video_id: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM video_history WHERE source_video_id = ?",
+                (source_video_id,),
+            ).fetchone()
+        return row is not None
+
+    def record_video_run(
+        self,
+        source_video_id: str,
+        source_title: str,
+        niche: str,
+        generated_title: str,
+        status: str,
+        uploaded_video_id: str = "",
+    ) -> None:
+        day = current_quota_day()
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO video_history (
+                    source_video_id, source_title, niche, generated_title,
+                    uploaded_video_id, status, quota_day, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(source_video_id) DO UPDATE SET
+                    generated_title = excluded.generated_title,
+                    uploaded_video_id = excluded.uploaded_video_id,
+                    status = excluded.status
+                """,
+                (source_video_id, source_title, niche, generated_title, uploaded_video_id, status, day, now),
+            )
