@@ -54,14 +54,17 @@ FALLBACK_IDEAS = [
 class TrendFinder:
     """Finds viral kids 3D cartoon videos on YouTube and scores them."""
 
-    def __init__(self, config: Config, quota_manager: QuotaManager) -> None:
+    def __init__(self, config: Config, quota_manager: QuotaManager, oauth_service: Any = None) -> None:
         self.config = config
         self.quota_manager = quota_manager
+        self.oauth_service = oauth_service
 
     def _get_service(self) -> Any:
-        if not self.config.youtube_api_key or "your_youtube" in self.config.youtube_api_key:
-            raise ValueError("YOUTUBE_API_KEY is not configured in .env")
-        return build("youtube", "v3", developerKey=self.config.youtube_api_key)
+        if self.config.youtube_api_key and "your_youtube" not in self.config.youtube_api_key:
+            return build("youtube", "v3", developerKey=self.config.youtube_api_key)
+        if self.oauth_service is not None:
+            return self.oauth_service
+        raise ValueError("Neither YOUTUBE_API_KEY nor OAuth service is configured.")
 
     def find_viral_ideas(
         self,
@@ -72,7 +75,8 @@ class TrendFinder:
     ) -> list[ViralVideoIdea]:
         """Search YouTube for recent high-performing videos in target niches."""
         niches = niches or self.config.target_niches
-        if dry_run or not self.config.youtube_api_key or "your_youtube" in self.config.youtube_api_key:
+        has_api_key = bool(self.config.youtube_api_key) and "your_youtube" not in self.config.youtube_api_key
+        if dry_run or (not has_api_key and self.oauth_service is None):
             return [
                 idea for idea in FALLBACK_IDEAS if not self.quota_manager.is_source_processed(idea.video_id)
             ] or FALLBACK_IDEAS

@@ -48,7 +48,11 @@ def run_pipeline(mode: str = "once", dry_run: bool = False, auth_only: bool = Fa
     if dry_run and mode == "daily-quota":
         target_count = min(2, cfg.max_videos_per_day)
 
-    trend_finder = TrendFinder(cfg, qm)
+    oauth_service = None
+    if not dry_run and (not cfg.youtube_api_key or "your_youtube" in cfg.youtube_api_key):
+        oauth_service = uploader.get_authenticated_service()
+
+    trend_finder = TrendFinder(cfg, qm, oauth_service=oauth_service)
     story_gen = StoryGenerator(cfg)
     voice_gen = VoiceGenerator(cfg)
     visual_gen = VisualGenerator(cfg)

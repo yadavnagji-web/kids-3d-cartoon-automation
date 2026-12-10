@@ -1,8 +1,10 @@
-"""Gemini-powered original 3D kids story, scene prompts, and YouTube SEO generator."""
+"""Original 3D kids story, scene prompts, and YouTube SEO generator (works with or without Gemini)."""
 
 from __future__ import annotations
 
+import hashlib
 import json
+import random
 import re
 from dataclasses import dataclass
 
@@ -32,73 +34,162 @@ class StoryPackage:
     scenes: list[Scene]
 
 
-def _fallback_story(idea: ViralVideoIdea) -> StoryPackage:
+_CHARACTERS = [
+    ("Pip", "baby orange fox with a tiny green leaf scarf and bright amber eyes"),
+    ("Bobo", "chubby baby blue elephant with floppy ears and a red polka-dot bowtie"),
+    ("Mimi", "fluffy white bunny wearing a yellow daisy crown and blue overalls"),
+    ("Toby", "cheerful baby panda holding a small bamboo flute"),
+    ("Lulu", "tiny golden puppy with a starry blue bandana and wagging tail"),
+    ("Coco", "cute little brown squirrel wearing round glasses and a cozy vest"),
+    ("Zuzu", "colorful baby parrot with rainbow feathers and a tiny explorer hat"),
+    ("Milo", "friendly little green turtle with a shiny patterned shell"),
+]
+
+_SETTINGS = [
+    ("Whispering Woods", "sunlit magical forest with glowing flowers and tall oak trees"),
+    ("Crystal Valley", "sparkling river valley with rainbow pebbles and gentle waterfalls"),
+    ("Starlight Meadow", "soft green meadow under warm golden-hour clouds"),
+    ("Sunny Village", "cozy cartoon animal village with mushroom houses and cobblestone paths"),
+    ("Rainbow Hill", "colorful hillside dotted with berry bushes and fluttering butterflies"),
+]
+
+_THEMES = [
+    {
+        "lesson": "sharing brings double the happiness",
+        "object": "glowing golden seed",
+        "problem": "found a rare {obj} and wondered whether to keep it hidden",
+        "action": "decided to share the {obj} with a hungry little friend",
+        "reward": "a magical rainbow tree bloomed with sweet treats for everyone in {setting}",
+        "title_hook": "The Magic {obj_title}",
+    },
+    {
+        "lesson": "patience always brings the sweetest rewards",
+        "object": "tiny starlight sprout",
+        "problem": "wanted the {obj} to grow overnight and felt impatient",
+        "action": "watered it gently every morning with kindness and care",
+        "reward": "the {obj} blossomed into a giant glowing lantern flower that lit up {setting}",
+        "title_hook": "Learns Patience",
+    },
+    {
+        "lesson": "helping others makes you a true hero",
+        "object": "lost silver bell",
+        "problem": "heard someone crying near the stream in {setting} and saw a {obj}",
+        "action": "followed the gentle chime and helped a tiny bird find its nest",
+        "reward": "all the forest friends cheered and sang a happy song together",
+        "title_hook": "And The Lost Bell",
+    },
+    {
+        "lesson": "honesty is the brightest treasure of all",
+        "object": "sparkling crystal pebble",
+        "problem": "accidentally bumped a flower pot while chasing a {obj}",
+        "action": "bravely told the truth and helped fix the garden right away",
+        "reward": "everyone praised the honesty and gifted a crown of golden leaves",
+        "title_hook": "Tells The Truth",
+    },
+    {
+        "lesson": "teamwork can solve even the biggest problem",
+        "object": "giant honeyberry",
+        "problem": "tried to carry a {obj} up the hill all alone and got stuck",
+        "action": "asked animal friends for help and pushed together with a smile",
+        "reward": "they reached the top in no time and shared a joyful picnic",
+        "title_hook": "And The Big Teamwork",
+    },
+]
+
+
+def _local_dynamic_story(idea: ViralVideoIdea) -> StoryPackage:
+    """Generate a unique, varied 3D kids moral story locally without needing Gemini API."""
+    seed_val = int(hashlib.sha256(f"{idea.video_id}:{idea.title}".encode("utf-8")).hexdigest()[:8], 16)
+    rng = random.Random(seed_val)
+
+    char_name, char_desc = rng.choice(_CHARACTERS)
+    friend_name, friend_desc = rng.choice([c for c in _CHARACTERS if c[0] != char_name])
+    setting_name, setting_desc = rng.choice(_SETTINGS)
+    theme = rng.choice(_THEMES)
+
+    obj = theme["object"]
+    obj_title = obj.title()
+    title_hook = theme["title_hook"].format(obj_title=obj_title)
+    title = f"{char_name} {title_hook} | 3D Kids Moral Story"[:100]
+
+    character_sheet = f"{char_name}: 3D Pixar-style {char_desc}; {friend_name}: 3D Pixar-style {friend_desc}."
+    moral = f"Remember, {theme['lesson']}!"
+
+    problem_text = theme["problem"].format(obj=obj, setting=setting_name)
+    action_text = theme["action"].format(obj=obj, setting=setting_name)
+    reward_text = theme["reward"].format(obj=obj, setting=setting_name)
+
+    scenes = [
+        Scene(
+            scene_number=1,
+            narration=f"Once upon a time in {setting_name}, there lived {char_name}, a cheerful little friend with a big heart.",
+            visual_prompt=f"3D Pixar-style {char_desc} smiling in {setting_desc}, warm cinematic lighting.",
+            mood="warm",
+        ),
+        Scene(
+            scene_number=2,
+            narration=f"One sunny morning, {char_name} {problem_text}.",
+            visual_prompt=f"3D Pixar-style {char_desc} looking curious beside a {obj} in {setting_desc}.",
+            mood="curious",
+        ),
+        Scene(
+            scene_number=3,
+            narration=f"Just then, {friend_name} arrived! {char_name} {action_text}.",
+            visual_prompt=f"3D Pixar-style {char_desc} and {friend_desc} together in {setting_desc}, heartwarming moment.",
+            mood="heartwarming",
+        ),
+        Scene(
+            scene_number=4,
+            narration=f"Suddenly, {reward_text}! {char_name} smiled, knowing that {theme['lesson']}.",
+            visual_prompt=f"Magical joyful celebration in {setting_desc} with {char_desc} and {friend_desc} under golden sparkles, 3D Pixar style.",
+            mood="joyful",
+        ),
+    ]
+
+    base_tags = [
+        "3d cartoon",
+        "kids story",
+        "moral story for kids",
+        "bedtime story",
+        "3d animation",
+        "pixar style story",
+        "kids moral stories",
+        f"{char_name.lower()} story",
+        "children cartoon",
+        "storytime for kids",
+    ]
+    extra_tags = [t.strip() for t in idea.tags if t.strip() and t.lower() not in base_tags][:5]
+    tags = (base_tags + extra_tags)[:15]
+
+    description = (
+        f"Join {char_name} and {friend_name} in {setting_name} for a heartwarming 3D cartoon moral story!\n"
+        f"Moral of the story: {moral}\n\n"
+        "#3DCartoon #KidsStory #MoralStory #BedtimeStory #KidsAnimation"
+    )
+    thumbnail_prompt = (
+        f"Vibrant 3D Pixar-style {char_desc} and {friend_desc} in {setting_desc} with a glowing {obj}, joyful expression"
+    )
+
     return StoryPackage(
-        title="Pip the Little Fox & The Magic Golden Seed | 3D Kids Moral Story",
-        description=(
-            "Join Pip, a curious little 3D cartoon fox, as he discovers a glowing golden seed in the "
-            "Whispering Woods and learns why sharing kindness brings the biggest magic!\n\n"
-            "#3DCartoon #KidsStory #MoralStory #BedtimeStory #KidsAnimation"
-        ),
-        tags=[
-            "3d cartoon",
-            "kids story",
-            "moral story for kids",
-            "bedtime story",
-            "3d animation",
-            "pixar style story",
-            "kids cartoon",
-            "story for children",
-            "kindness story",
-            "animal story",
-        ],
-        moral="Kindness and sharing make the world brighter for everyone.",
-        character_sheet=(
-            "Pip: cute 3D Pixar-style baby orange fox with big expressive amber eyes, fluffy white-tipped tail, "
-            "wearing a tiny green leaf scarf, soft warm cinematic lighting."
-        ),
-        thumbnail_prompt=(
-            "Cute 3D Pixar-style baby orange fox holding a glowing golden seed in a magical forest, "
-            "vibrant colors, joyful expression, ultra detailed 3D render"
-        ),
-        scenes=[
-            Scene(
-                scene_number=1,
-                narration="Deep inside the sunny Whispering Woods lived Pip, a tiny fox with a big curious heart.",
-                visual_prompt="3D Pixar-style baby orange fox with green leaf scarf exploring a sunlit magical forest, colorful flowers, cinematic 3D render.",
-                mood="warm",
-            ),
-            Scene(
-                scene_number=2,
-                narration="One morning, Pip found a sparkling golden seed beside the crystal river. Wait—his friend Bunny looked sad and hungry!",
-                visual_prompt="3D Pixar-style baby fox holding a glowing golden seed next to a cute white 3D bunny looking sad by a sparkling river.",
-                mood="curious",
-            ),
-            Scene(
-                scene_number=3,
-                narration="Instead of keeping it all, Pip planted the seed together with Bunny so both could share.",
-                visual_prompt="3D Pixar-style baby fox and white bunny planting a glowing golden seed in soft soil, smiling warmly, sunlight rays.",
-                mood="heartwarming",
-            ),
-            Scene(
-                scene_number=4,
-                narration="Suddenly, a giant rainbow berry tree bloomed! Pip smiled, knowing that sharing always multiplies happiness.",
-                visual_prompt="Magical glowing rainbow berry tree blooming in 3D Pixar style while baby fox and bunny celebrate joyfully under golden sparkles.",
-                mood="joyful",
-            ),
-        ],
+        title=title,
+        description=description,
+        tags=tags,
+        moral=moral,
+        character_sheet=character_sheet,
+        thumbnail_prompt=thumbnail_prompt,
+        scenes=scenes,
     )
 
 
 class StoryGenerator:
-    """Generates an original kids 3D story inspired by a viral YouTube topic."""
+    """Generates an original kids 3D story (uses Gemini if configured, else dynamic local engine)."""
 
     def __init__(self, config: Config) -> None:
         self.config = config
 
     def generate_story(self, idea: ViralVideoIdea, dry_run: bool = False) -> StoryPackage:
         if dry_run or not self.config.gemini_api_key or "your_gemini" in self.config.gemini_api_key:
-            return _fallback_story(idea)
+            return _local_dynamic_story(idea)
 
         client = genai.Client(api_key=self.config.gemini_api_key)
         scene_count = 5 if self.config.video_format == "shorts" else 8
