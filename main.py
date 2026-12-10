@@ -11,6 +11,7 @@ from pathlib import Path
 
 from config import load_config
 from src.blender_renderer import BlenderRenderer
+from src.premiere_exporter import export_premiere_xml
 from src.quota_manager import QuotaManager
 from src.story_generator import StoryGenerator
 from src.trend_finder import TrendFinder
@@ -108,6 +109,18 @@ def run_pipeline(mode: str = "once", dry_run: bool = False, auth_only: bool = Fa
             visuals = visual_gen.generate_scene_visuals(story, assets_work, dry_run=dry_run)
             thumbnail_path = visual_gen.generate_thumbnail(story, job_dir / "thumbnail.png", dry_run=dry_run)
             final_video = assembler.assemble(visuals, audios, assets_work, job_dir / "final_video.mp4")
+
+        seg_files = sorted(assets_work.glob("seg_*.mp4"))
+        if seg_files:
+            xml_path = export_premiere_xml(
+                cfg,
+                story.title,
+                seg_files,
+                audios,
+                assets_work / "bgm.wav",
+                job_dir / "premiere_project.xml",
+            )
+            print(f"Premiere Pro XML exported: {xml_path}")
 
         print(f"Video rendered: {final_video}")
         video_id = uploader.upload(final_video, thumbnail_path, story, dry_run=dry_run)
