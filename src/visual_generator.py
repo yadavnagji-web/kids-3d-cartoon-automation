@@ -1,18 +1,22 @@
-"""3D-style scene visual and thumbnail generator with AI and local fallback."""
+"""3D-style scene visual and thumbnail generator (Pollinations 3D AI, Imagen, and local fallback)."""
 
 from __future__ import annotations
 
+import hashlib
 import textwrap
+import time
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import quote
 
+import requests
 from google import genai
 from google.genai import types
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from config import Config
-from src.story_generator import Scene, StoryPackage
+from src.story_generator import StoryPackage
 
 
 @dataclass
@@ -48,12 +52,10 @@ def _render_local_3d_card(
     out_path: Path,
     badge: str = "",
 ) -> Path:
-    """Render a vibrant, 3D-shaded cartoon storyboard card using Pillow."""
+    """Emergency fallback storyboard card if online image generation fails."""
     c1, c2 = MOOD_PALETTES.get(mood, MOOD_PALETTES["warm"])
     img = Image.new("RGB", (width, height), c1)
     draw = ImageDraw.Draw(img)
-
-    # Vertical gradient background
     for y in range(height):
         t = y / max(1, height - 1)
         r = int(c1[0] * (1 - t) + c2[0] * t)
@@ -61,66 +63,50 @@ def _render_local_3d_card(
         b = int(c1[2] * (1 - t) + c2[2] * t)
         draw.line([(0, y), (width, y)], fill=(r, g, b))
 
-    # Soft 3D-like glowing orbs in background
-    overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    odraw = ImageDraw.Draw(overlay)
-    odraw.ellipse(
-        [int(width * 0.1), int(height * 0.12), int(width * 0.9), int(height * 0.55)],
-        fill=(255, 255, 255, 45),
-    )
-    odraw.ellipse(
-        [int(width * 0.2), int(height * 0.25), int(width * 0.8), int(height * 0.65)],
-        fill=(255, 240, 180, 65),
-    )
-    overlay = overlay.filter(ImageFilter.GaussianBlur(radius=24))
-    img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
-    draw = ImageDraw.Draw(img)
-
-    # Central rounded card
-    margin_x = int(width * 0.08)
-    card_top = int(height * 0.22)
-    card_bottom = int(height * 0.78)
-    draw.rounded_rectangle(
-        [margin_x, card_top, width - margin_x, card_bottom],
-        radius=42,
-        fill=(25, 25, 45),
-        outline=(255, 220, 100),
-        width=6,
-    )
-
     title_font = _load_font(max(34, width // 18))
     body_font = _load_font(max(26, width // 26))
-
-    if badge:
-        draw.rounded_rectangle(
-            [margin_x + 40, card_top - 28, margin_x + 320, card_top + 28],
-            radius=24,
-            fill=(255, 200, 60),
-        )
-        draw.text((margin_x + 65, card_top - 16), badge, fill=(25, 25, 45), font=body_font)
-
-    wrapped_title = textwrap.wrap(title, width=22)
-    y_cursor = card_top + 70
-    for line in wrapped_title[:4]:
-        draw.text((margin_x + 50, y_cursor), line, fill=(255, 230, 120), font=title_font)
-        y_cursor += int(title_font.size * 1.25) if hasattr(title_font, "size") else 52
-
-    y_cursor += 30
-    wrapped_sub = textwrap.wrap(subtitle, width=32)
-    for line in wrapped_sub[:6]:
-        draw.text((margin_x + 50, y_cursor), line, fill=(240, 244, 255), font=body_font)
-        y_cursor += int(body_font.size * 1.3) if hasattr(body_font, "size") else 38
-
+    y_cursor = int(height * 0.35)
+    for line in textwrap.wrap(title, width=22)[:3]:
+        draw.text((int(width * 0.1), y_cursor), line, fill=(255, 240, 160), font=title_font)
+        y_cursor += 56
+    for line in textwrap.wrap(subtitle, width=30)[:4]:
+        draw.text((int(width * 0.1), y_cursor + 20), line, fill=(255, 255, 255), font=body_font)
+        y_cursor += 42
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(out_path, format="PNG")
     return out_path
 
 
 class VisualGenerator:
-    """Generates scene images and thumbnails via Gemini Imagen or local 3D-card fallback."""
+    """Generates real 3D Pixar-style cartoon images and thumbnails."""
 
     def __init__(self, config: Config) -> None:
         self.config = config
+
+    def _pollinations_generate(self, prompt: str, width: int, height: int, seed: int, out_path: Path) -> Path:
+        encoded = quote(prompt[:450])
+        urls = [
+            f"https://image.pollinations.ai/prompt/{encoded}?width={width}&height={height}&nologo=true&seed={seed}",
+            f"https://image.pollinations.ai/prompt/{encoded}?width={width}&height={height}&nologo=true&seed={seed}&model=turbo",
+        ]
+        last_err: Exception | None = None
+        for attempt in range(4):
+            url = urls[attempt % len(urls)]
+            try:
+                resp = requests.get(url, timeout=60)
+                resp.raise_for_status()
+                img = Image.open(BytesIO(resp.content)).convert("RGB")
+                target_w, target_h = self.config.video_resolution if height > width or width == 1920 else (1280, 720)
+                if img.size != (target_w, target_h):
+                    img = img.resize((target_w, target_h), Image.Resampling.LANCZOS)
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                img.save(out_path, format="PNG")
+                time.sleep(1.5)
+                return out_path
+            except Exception as exc:
+                last_err = exc
+                time.sleep(2 * (attempt + 1))
+        raise RuntimeError(f"Pollinations generation failed: {last_err}")
 
     def _imagen_generate(self, prompt: str, aspect_ratio: str, out_path: Path) -> Path:
         client = genai.Client(api_key=self.config.gemini_api_key)
@@ -134,7 +120,7 @@ class VisualGenerator:
             ),
         )
         img_bytes = result.generated_images[0].image.image_bytes
-        img = Image.open(BytesIO(img_bytes))
+        img = Image.open(BytesIO(img_bytes)).convert("RGB")
         w, h = self.config.video_resolution
         img = img.resize((w, h), Image.Resampling.LANCZOS)
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -149,25 +135,42 @@ class VisualGenerator:
     ) -> list[SceneVisual]:
         work_dir.mkdir(parents=True, exist_ok=True)
         w, h = self.config.video_resolution
+        gen_w, gen_h = (720, 1280) if self.config.video_format == "shorts" else (1280, 720)
         aspect_ratio = "9:16" if self.config.video_format == "shorts" else "16:9"
+        base_seed = int(hashlib.md5(story.title.encode("utf-8")).hexdigest()[:6], 16)
+
+        provider = self.config.visual_provider.lower()
         use_imagen = (
             not dry_run
-            and self.config.visual_provider == "gemini_imagen"
+            and provider == "gemini_imagen"
             and bool(self.config.gemini_api_key)
             and "your_gemini" not in self.config.gemini_api_key
         )
+        use_pollinations = provider in ("pollinations_3d", "gemini_imagen")
 
         visuals: list[SceneVisual] = []
         for scene in story.scenes:
             out_path = work_dir / f"scene_{scene.scene_number:02d}.png"
+            generated = False
+
             if use_imagen:
                 try:
                     self._imagen_generate(scene.visual_prompt, aspect_ratio, out_path)
-                except Exception:
-                    _render_local_3d_card(
-                        w, h, story.title, scene.narration, scene.mood, out_path, badge=f"Scene {scene.scene_number}"
+                    generated = True
+                except Exception as exc:
+                    print(f"Imagen fallback for scene {scene.scene_number}: {exc}")
+
+            if not generated and use_pollinations:
+                try:
+                    print(f"Generating 3D Pixar-style artwork for Scene {scene.scene_number}...")
+                    self._pollinations_generate(
+                        scene.visual_prompt, gen_w, gen_h, base_seed + scene.scene_number, out_path
                     )
-            else:
+                    generated = True
+                except Exception as exc:
+                    print(f"Pollinations fallback for scene {scene.scene_number}: {exc}")
+
+            if not generated:
                 _render_local_3d_card(
                     w, h, story.title, scene.narration, scene.mood, out_path, badge=f"Scene {scene.scene_number}"
                 )
@@ -175,15 +178,23 @@ class VisualGenerator:
         return visuals
 
     def generate_thumbnail(self, story: StoryPackage, out_path: Path, dry_run: bool = False) -> Path:
-        use_imagen = (
-            not dry_run
-            and self.config.visual_provider == "gemini_imagen"
-            and bool(self.config.gemini_api_key)
-            and "your_gemini" not in self.config.gemini_api_key
-        )
-        if use_imagen:
+        base_seed = int(hashlib.md5(story.title.encode("utf-8")).hexdigest()[:6], 16)
+        provider = self.config.visual_provider.lower()
+        if provider in ("pollinations_3d", "gemini_imagen"):
             try:
-                return self._imagen_generate(story.thumbnail_prompt, "16:9", out_path)
-            except Exception:
-                pass
+                self._pollinations_generate(story.thumbnail_prompt, 1280, 720, base_seed + 99, out_path)
+                # Overlay bold YouTube title banner at bottom
+                img = Image.open(out_path).convert("RGBA")
+                overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+                odraw = ImageDraw.Draw(overlay)
+                odraw.rectangle([0, 540, 1280, 720], fill=(15, 15, 35, 190))
+                img = Image.alpha_composite(img, overlay).convert("RGB")
+                draw = ImageDraw.Draw(img)
+                font = _load_font(54)
+                short_title = story.title.split("|")[0].strip()
+                draw.text((48, 595), short_title[:36], fill=(255, 225, 65), font=font)
+                img.save(out_path, format="PNG")
+                return out_path
+            except Exception as exc:
+                print(f"Thumbnail fallback: {exc}")
         return _render_local_3d_card(1280, 720, story.title, story.moral, "joyful", out_path, badge="3D KIDS STORY")

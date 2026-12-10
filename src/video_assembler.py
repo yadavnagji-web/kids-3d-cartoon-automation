@@ -1,8 +1,11 @@
-"""FFmpeg-based video assembler: Ken Burns motion, subtitles, audio mix, and concatenation."""
+"""FFmpeg-based video assembler: varied 3D camera motion, music bed, subtitles, and concatenation."""
 
 from __future__ import annotations
 
+import math
+import struct
 import subprocess
+import wave
 from pathlib import Path
 
 from config import Config
@@ -18,8 +21,26 @@ def _format_srt_time(seconds: float) -> str:
     return f"{hrs:02d}:{mins:02d}:{secs:02d},{ms:03d}"
 
 
+def _camera_motion_filter(scene_idx: int, frames: int, w: int, h: int, fps: int) -> str:
+    """Alternate dynamic camera motions across scenes for lively 3D storytelling."""
+    mode = scene_idx % 4
+    if mode == 0:
+        # Smooth zoom-in toward center
+        zp = f"zoompan=z='min(zoom+0.0012,1.18)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={fps}"
+    elif mode == 1:
+        # Smooth pan left-to-right with slight zoom
+        zp = f"zoompan=z='1.12':d={frames}:x='(iw-iw/zoom)*on/{frames}':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={fps}"
+    elif mode == 2:
+        # Smooth zoom-out from close-up
+        zp = f"zoompan=z='if(lte(on,1),1.18,max(1.0,zoom-0.0012))':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={fps}"
+    else:
+        # Smooth pan right-to-left with slight zoom
+        zp = f"zoompan=z='1.12':d={frames}:x='(iw-iw/zoom)*(1-on/{frames})':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={fps}"
+    return f"scale={w * 2}:{h * 2},{zp},format=yuv420p"
+
+
 class VideoAssembler:
-    """Assembles scene visuals and narration audio into a final MP4 video."""
+    """Assembles scene visuals, narration, background music, and subtitles into MP4."""
 
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -35,6 +56,29 @@ class VideoAssembler:
         srt_path.write_text("\n".join(lines), encoding="utf-8")
         return srt_path
 
+    def _generate_soft_music(self, duration: float, out_wav: Path) -> Path:
+        """Synthesize a gentle, cheerful kids music-box melody bed in pure Python."""
+        sample_rate = 22050
+        n_samples = int(duration * sample_rate)
+        notes = [523.25, 659.25, 783.99, 659.25, 587.33, 659.25, 523.25, 392.00]
+        step_sec = 0.45
+        with wave.open(str(out_wav), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            frames = bytearray()
+            for i in range(n_samples):
+                t = i / sample_rate
+                note_idx = int(t / step_sec) % len(notes)
+                local_t = t % step_sec
+                freq = notes[note_idx]
+                env = math.exp(-4.0 * local_t)
+                val = 0.06 * math.sin(2.0 * math.pi * freq * t) * env
+                sample = max(-32767, min(32767, int(val * 32767)))
+                frames.extend(struct.pack("<h", sample))
+            wf.writeframes(bytes(frames))
+        return out_wav
+
     def assemble(
         self,
         visuals: list[SceneVisual],
@@ -46,19 +90,15 @@ class VideoAssembler:
         w, h = self.config.video_resolution
         fps = 30
         segment_paths: list[Path] = []
+        total_duration = sum(a.duration_seconds for a in audios)
 
         audio_map = {a.scene_number: a for a in audios}
-        for vis in visuals:
+        for idx, vis in enumerate(visuals):
             sa = audio_map[vis.scene_number]
             seg_path = work_dir / f"seg_{vis.scene_number:02d}.mp4"
             frames = max(30, int(round(sa.duration_seconds * fps)))
+            vf = _camera_motion_filter(idx, frames, w, h, fps)
 
-            # Gentle Ken Burns zoom-in effect scaled to target resolution
-            vf = (
-                f"scale={w * 2}:{h * 2},"
-                f"zoompan=z='min(zoom+0.0008,1.15)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={fps},"
-                "format=yuv420p"
-            )
             cmd = [
                 "ffmpeg",
                 "-y",
@@ -109,24 +149,35 @@ class VideoAssembler:
             capture_output=True,
         )
 
-        # Burn in subtitles
+        # Mix gentle background music + burn in kids-friendly subtitles
+        bgm_wav = self._generate_soft_music(total_duration + 1.0, work_dir / "bgm.wav")
         srt_path = self._write_srt(audios, work_dir / "subtitles.srt")
         srt_escaped = srt_path.as_posix().replace(":", "\\:")
         output_video.parent.mkdir(parents=True, exist_ok=True)
+
         subprocess.run(
             [
                 "ffmpeg",
                 "-y",
                 "-i",
                 str(merged_raw),
-                "-vf",
-                f"subtitles='{srt_escaped}':force_style='FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Alignment=2,MarginV=40'",
+                "-i",
+                str(bgm_wav),
+                "-filter_complex",
+                f"[0:a][1:a]amix=inputs=2:duration=first:dropout_transition=2,volume=1.3[aout];"
+                f"[0:v]subtitles='{srt_escaped}':force_style='FontName=Arial,FontSize=20,Bold=1,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BackColour=&H80000000,Outline=2,Shadow=1,Alignment=2,MarginV=55'[vout]",
+                "-map",
+                "[vout]",
+                "-map",
+                "[aout]",
                 "-c:v",
                 "libx264",
                 "-preset",
                 "veryfast",
                 "-c:a",
-                "copy",
+                "aac",
+                "-b:a",
+                "192k",
                 str(output_video),
             ],
             check=True,
