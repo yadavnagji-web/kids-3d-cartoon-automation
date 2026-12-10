@@ -191,10 +191,11 @@ class StoryGenerator:
         if dry_run or not self.config.gemini_api_key or "your_gemini" in self.config.gemini_api_key:
             return _local_dynamic_story(idea)
 
-        client = genai.Client(api_key=self.config.gemini_api_key)
-        scene_count = 5 if self.config.video_format == "shorts" else 8
+        try:
+            client = genai.Client(api_key=self.config.gemini_api_key)
+            scene_count = 5 if self.config.video_format == "shorts" else 8
 
-        prompt = f"""
+            prompt = f"""
 You are an expert 3D Pixar-style children's story writer and YouTube Kids SEO strategist.
 Inspired by (but DO NOT copy) this viral video:
 - Viral Title: {idea.title}
@@ -222,34 +223,37 @@ Return ONLY valid JSON matching this exact schema:
 Generate exactly {scene_count} scenes. Keep total narration around 90-130 words for Shorts or 220 words for landscape.
 """
 
-        response = client.models.generate_content(
-            model=self.config.gemini_model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0.85,
-            ),
-        )
-        raw_text = response.text.strip()
-        raw_text = re.sub(r"^```json\s*|\s*```$", "", raw_text, flags=re.MULTILINE)
-        data = json.loads(raw_text)
-
-        scenes = [
-            Scene(
-                scene_number=int(s["scene_number"]),
-                narration=str(s["narration"]).strip(),
-                visual_prompt=str(s["visual_prompt"]).strip(),
-                mood=str(s.get("mood", "warm")),
+            response = client.models.generate_content(
+                model=self.config.gemini_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=0.85,
+                ),
             )
-            for s in data["scenes"]
-        ]
+            raw_text = response.text.strip()
+            raw_text = re.sub(r"^```json\s*|\s*```$", "", raw_text, flags=re.MULTILINE)
+            data = json.loads(raw_text)
 
-        return StoryPackage(
-            title=str(data["title"])[:100],
-            description=str(data["description"]),
-            tags=[str(t) for t in data.get("tags", [])][:15],
-            moral=str(data.get("moral", "")),
-            character_sheet=str(data.get("character_sheet", "")),
-            thumbnail_prompt=str(data.get("thumbnail_prompt", "")),
-            scenes=scenes,
-        )
+            scenes = [
+                Scene(
+                    scene_number=int(s["scene_number"]),
+                    narration=str(s["narration"]).strip(),
+                    visual_prompt=str(s["visual_prompt"]).strip(),
+                    mood=str(s.get("mood", "warm")),
+                )
+                for s in data["scenes"]
+            ]
+
+            return StoryPackage(
+                title=str(data["title"])[:100],
+                description=str(data["description"]),
+                tags=[str(t) for t in data.get("tags", [])][:15],
+                moral=str(data.get("moral", "")),
+                character_sheet=str(data.get("character_sheet", "")),
+                thumbnail_prompt=str(data.get("thumbnail_prompt", "")),
+                scenes=scenes,
+            )
+        except Exception as exc:
+            print(f"Gemini unavailable ({exc}); using local dynamic story generator.")
+            return _local_dynamic_story(idea)
