@@ -23,7 +23,14 @@
   ```powershell
   .\.venv\Scripts\python.exe main.py --mode once --dry-run
   ```
-- **रोज़ाना की पूरी YouTube API लिमिट तक वीडियो बनाकर अपलोड करें:**
+- **Learn to Draw & Fill Color वीडियो बनाएं (4-in-1 Mega Episode ~7-9 min, बिना अपलोड):**
   ```powershell
-  .\.venv\Scripts\python.exe main.py --mode daily-quota
+  .\.venv\Scripts\python.exe main.py --pipeline draw_color --topic happy_car --chapters 4 --mode once --dry-run
+  ```
+  (15 बिल्ट-इन टॉपिक्स: `cute_house`, `cute_apple`, `rainbow_butterfly`, `space_rocket`, `ice_cream`, `cute_fish`, `happy_car`, `blooming_flower`, `cute_umbrella`, `smiling_cupcake`, `sunny_rainbow`, `cute_sailboat`, `juicy_mango`, `star_and_moon`, `cute_tree`, या कोई भी नया कस्टम टॉपिक जैसे `--topic "cute cat"` जिसे Gemini AI से बनाया जाएगा!)
+- **रोज़ाना 5 वीडियो अपने आप ऑनलाइन बनाने और YouTube पर अपलोड करने के लिए (GitHub Actions):**
+  `.github/workflows/daily_youtube_automation.yml` रोज़ अपने आप चलता है (भले ही आपका कंप्यूटर बंद हो)। GitHub Repo Settings → Secrets and variables → Actions में `GEMINI_API_KEY`, `YOUTUBE_CLIENT_SECRETS_JSON`, `YOUTUBE_TOKEN_JSON` (और वैकल्पिक `YOUTUBE_API_KEY`) जोड़ें।
+- **लोकल पीसी से रोज़ाना की पूरी YouTube API लिमिट (5 वीडियो/दिन) अपलोड करें:**
+  ```powershell
+  .\.venv\Scripts\python.exe main.py --pipeline draw_color --mode daily-quota
   ```

@@ -11,6 +11,7 @@ from config import QUOTA_COSTS
 
 # YouTube Data API resets daily at midnight Pacific Time
 PT_TZ = ZoneInfo("America/Los_Angeles")
+COST_PER_UPLOAD = QUOTA_COSTS["videos.insert"] + QUOTA_COSTS["thumbnails.set"]  # 1650 units
 COST_PER_VIDEO_CYCLE = (
     QUOTA_COSTS["videos.insert"]
     + QUOTA_COSTS["thumbnails.set"]
@@ -103,18 +104,27 @@ class QuotaManager:
         return self.get_remaining_today() >= units
 
     def max_videos_possible_today(self) -> int:
-        """Calculate how many more videos can be generated & uploaded today."""
+        """Calculate how many full search+upload video cycles can run today."""
         remaining_quota = self.get_remaining_today()
         by_quota = remaining_quota // COST_PER_VIDEO_CYCLE
         remaining_cap = max(0, self.max_videos_per_day - self.get_uploaded_count_today())
         return min(by_quota, remaining_cap)
 
-    def is_source_processed(self, source_video_id: str) -> bool:
+    def max_uploads_after_search_today(self) -> int:
+        """Calculate how many video+thumbnail uploads fit in remaining quota after search."""
+        remaining_quota = self.get_remaining_today()
+        by_quota = remaining_quota // COST_PER_UPLOAD
+        remaining_cap = max(0, self.max_videos_per_day - self.get_uploaded_count_today())
+        return min(by_quota, remaining_cap)
+
+    def is_source_processed(self, source_video_id: str, include_dry_run: bool = True) -> bool:
+        query = (
+            "SELECT 1 FROM video_history WHERE source_video_id = ?"
+            if include_dry_run
+            else "SELECT 1 FROM video_history WHERE source_video_id = ? AND status = 'uploaded'"
+        )
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT 1 FROM video_history WHERE source_video_id = ?",
-                (source_video_id,),
-            ).fetchone()
+            row = conn.execute(query, (source_video_id,)).fetchone()
         return row is not None
 
     def record_video_run(

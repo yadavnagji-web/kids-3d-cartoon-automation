@@ -1,4 +1,4 @@
-"""YouTube Data API v3 viral video finder for kids 3D cartoon niches."""
+"""YouTube Data API v3 viral video finder with quota-safe search and channel upload dedup."""
 
 from __future__ import annotations
 
@@ -50,9 +50,27 @@ FALLBACK_IDEAS = [
     ),
 ]
 
+DRAWING_FALLBACK_IDEAS = [
+    ViralVideoIdea("draw_fb_house", "How to Draw a Cute House and Fill Colors for Kids", "Draw house & colors", ["draw house", "kids drawing", "learn colors"], "Kidshome", 320000, "2026-12-01T00:00:00Z", "how to draw and color for kids", 32000.0),
+    ViralVideoIdea("draw_fb_car", "How to Draw a Cute Toy Car and Color It for Kids", "Draw car & colors", ["draw car", "vehicle drawing", "learn colors"], "Kidshome", 300000, "2026-12-02T00:00:00Z", "how to draw and color for kids", 30000.0),
+    ViralVideoIdea("draw_fb_flower", "How to Draw a Smiling Flower in Pot and Fill Colors", "Draw flower & colors", ["draw flower", "kids art", "learn colors"], "Kidshome", 290000, "2026-12-03T00:00:00Z", "kids drawing and coloring step by step", 29000.0),
+    ViralVideoIdea("draw_fb_butterfly", "How to Draw a Rainbow Butterfly & Fill Colors for Kids", "Draw butterfly & colors", ["draw butterfly", "rainbow coloring", "learn colors"], "Kidshome", 280000, "2026-12-04T00:00:00Z", "kids drawing and coloring step by step", 28000.0),
+    ViralVideoIdea("draw_fb_rocket", "How to Draw a Space Rocket Ship and Color It for Kids", "Draw rocket & colors", ["draw rocket", "space drawing", "learn colors"], "Kidshome", 270000, "2026-12-05T00:00:00Z", "how to draw and color for kids", 27000.0),
+    ViralVideoIdea("draw_fb_apple", "How to Draw and Color a Smiling Red Apple for Kids", "Draw apple & colors", ["draw apple", "fruit coloring", "learn colors"], "Kidshome", 260000, "2026-12-06T00:00:00Z", "how to draw and color for kids", 26000.0),
+    ViralVideoIdea("draw_fb_ice_cream", "How to Draw an Ice Cream Cone and Fill Colors for Kids", "Draw ice cream & colors", ["draw ice cream", "coloring book", "learn colors"], "Kidshome", 250000, "2026-12-07T00:00:00Z", "kids drawing and coloring step by step", 25000.0),
+    ViralVideoIdea("draw_fb_umbrella", "How to Draw a Rainbow Umbrella and Fill Colors for Kids", "Draw umbrella & colors", ["draw umbrella", "rainy day drawing", "learn colors"], "Kidshome", 240000, "2026-12-08T00:00:00Z", "how to draw and color for kids", 24000.0),
+    ViralVideoIdea("draw_fb_rainbow", "How to Draw a Colorful Rainbow & Sun for Kids", "Draw rainbow & colors", ["draw rainbow", "kids drawing", "learn colors"], "Kidshome", 230000, "2026-12-09T00:00:00Z", "how to draw and color for kids", 23000.0),
+    ViralVideoIdea("draw_fb_fish", "How to Draw a Cute Little Fish and Fill Colors for Kids", "Draw fish & colors", ["draw fish", "ocean coloring", "learn colors"], "Kidshome", 220000, "2026-12-10T00:00:00Z", "how to draw and color for kids", 22000.0),
+    ViralVideoIdea("draw_fb_cupcake", "How to Draw a Smiling Cupcake and Fill Colors for Kids", "Draw cupcake & colors", ["draw cupcake", "sweet coloring", "learn colors"], "Kidshome", 210000, "2026-12-11T00:00:00Z", "kids drawing and coloring step by step", 21000.0),
+    ViralVideoIdea("draw_fb_sailboat", "How to Draw a Sailboat on Waves and Color It for Kids", "Draw boat & colors", ["draw boat", "ship drawing", "learn colors"], "Kidshome", 200000, "2026-12-11T00:00:00Z", "how to draw and color for kids", 20000.0),
+    ViralVideoIdea("draw_fb_mango", "How to Draw a Juicy Mango and Fill Yellow Color for Kids", "Draw mango & colors", ["draw mango", "fruit drawing", "learn colors"], "Kidshome", 190000, "2026-12-11T00:00:00Z", "how to draw and color for kids", 19000.0),
+    ViralVideoIdea("draw_fb_moon", "How to Draw a Smiling Moon & Star and Color It", "Draw moon & star", ["draw moon", "draw star", "learn colors"], "Kidshome", 180000, "2026-12-11T00:00:00Z", "how to draw and color for kids", 18000.0),
+    ViralVideoIdea("draw_fb_tree", "How to Draw an Apple Tree and Fill Green Color for Kids", "Draw tree & apples", ["draw tree", "nature drawing", "learn colors"], "Kidshome", 170000, "2026-12-11T00:00:00Z", "how to draw and color for kids", 17000.0),
+]
+
 
 class TrendFinder:
-    """Finds viral kids 3D cartoon videos on YouTube and scores them."""
+    """Finds viral kids videos on YouTube, scores them, and prevents channel repeats."""
 
     def __init__(self, config: Config, quota_manager: QuotaManager, oauth_service: Any = None) -> None:
         self.config = config
@@ -66,49 +84,92 @@ class TrendFinder:
             return self.oauth_service
         raise ValueError("Neither YOUTUBE_API_KEY nor OAuth service is configured.")
 
+    def _fetch_recent_channel_titles(self) -> set[str]:
+        """Fetch recent uploaded titles from the authenticated channel (2 quota units) for cloud dedup."""
+        if self.oauth_service is None or not self.quota_manager.can_afford(2):
+            return set()
+        try:
+            ch_resp = self.oauth_service.channels().list(part="contentDetails", mine=True).execute()
+            self.quota_manager.record_usage("channels.list")
+            items = ch_resp.get("items", [])
+            if not items:
+                return set()
+            uploads_id = items[0].get("contentDetails", {}).get("relatedPlaylists", {}).get("uploads")
+            if not uploads_id:
+                return set()
+            pl_resp = (
+                self.oauth_service.playlistItems()
+                .list(part="snippet", playlistId=uploads_id, maxResults=50)
+                .execute()
+            )
+            self.quota_manager.record_usage("playlistItems.list")
+            return {
+                it.get("snippet", {}).get("title", "").lower().strip()
+                for it in pl_resp.get("items", [])
+                if it.get("snippet", {}).get("title")
+            }
+        except Exception as exc:
+            print(f"Channel upload history check skipped ({exc}).")
+            return set()
+
     def find_viral_ideas(
         self,
         niches: list[str] | None = None,
-        max_results_per_niche: int = 10,
+        max_results_per_niche: int = 25,
         days_back: int = 30,
         dry_run: bool = False,
+        content_mode: str = "story",
     ) -> list[ViralVideoIdea]:
         """Search YouTube for recent high-performing videos in target niches."""
-        niches = niches or self.config.target_niches
+        default_niches = (
+            self.config.drawing_niches if content_mode == "draw_color" else self.config.target_niches
+        )
+        niches = niches or default_niches
+        fallback_pool = DRAWING_FALLBACK_IDEAS if content_mode == "draw_color" else FALLBACK_IDEAS
+
         has_api_key = bool(self.config.youtube_api_key) and "your_youtube" not in self.config.youtube_api_key
         if dry_run or (not has_api_key and self.oauth_service is None):
-            return [
-                idea for idea in FALLBACK_IDEAS if not self.quota_manager.is_source_processed(idea.video_id)
-            ] or FALLBACK_IDEAS
+            fresh = [
+                idea
+                for idea in fallback_pool
+                if not self.quota_manager.is_source_processed(idea.video_id, include_dry_run=False)
+            ]
+            return fresh or fallback_pool
 
+        recent_titles = self._fetch_recent_channel_titles()
         youtube = self._get_service()
         published_after = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%dT%H:%M:%SZ")
         ideas: list[ViralVideoIdea] = []
 
-        for niche in niches:
+        # Rotate 1 niche per run when multiple niches are configured to preserve 5 uploads/day quota (101 units vs 303)
+        day_idx = datetime.now(timezone.utc).timetuple().tm_yday
+        active_niches = [niches[day_idx % len(niches)]] if len(niches) > 1 else niches
+
+        for niche in active_niches:
             if not self.quota_manager.can_afford(101):
                 break
 
-            search_resp = (
-                youtube.search()
-                .list(
-                    q=niche,
-                    part="id,snippet",
-                    type="video",
-                    order="viewCount",
-                    publishedAfter=published_after,
-                    maxResults=max_results_per_niche,
-                    safeSearch="strict",
-                )
-                .execute()
-            )
+            search_kwargs: dict[str, Any] = {
+                "q": niche,
+                "part": "id,snippet",
+                "type": "video",
+                "order": "viewCount",
+                "publishedAfter": published_after,
+                "maxResults": max_results_per_niche,
+                "safeSearch": "strict",
+            }
+            if self.config.story_language == "hi":
+                search_kwargs["relevanceLanguage"] = "hi"
+                search_kwargs["regionCode"] = "IN"
+
+            search_resp = youtube.search().list(**search_kwargs).execute()
             self.quota_manager.record_usage("search.list")
 
             video_ids = [
                 item["id"]["videoId"]
                 for item in search_resp.get("items", [])
                 if item.get("id", {}).get("videoId")
-                and not self.quota_manager.is_source_processed(item["id"]["videoId"])
+                and not self.quota_manager.is_source_processed(item["id"]["videoId"], include_dry_run=False)
             ]
             if not video_ids:
                 continue
@@ -122,6 +183,9 @@ class TrendFinder:
 
             for item in videos_resp.get("items", []):
                 snippet = item.get("snippet", {})
+                title_lower = snippet.get("title", "").lower().strip()
+                if title_lower and title_lower in recent_titles:
+                    continue
                 stats = item.get("statistics", {})
                 views = int(stats.get("viewCount", 0))
                 pub_str = snippet.get("publishedAt", published_after)
@@ -144,4 +208,11 @@ class TrendFinder:
                 )
 
         ideas.sort(key=lambda x: x.viral_score, reverse=True)
+        if not ideas:
+            fresh = [
+                idea
+                for idea in fallback_pool
+                if not self.quota_manager.is_source_processed(idea.video_id, include_dry_run=False)
+            ]
+            return fresh or fallback_pool
         return ideas

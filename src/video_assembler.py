@@ -86,6 +86,7 @@ class VideoAssembler:
         work_dir: Path,
         output_video: Path,
         prebuilt_segments: list[Path] | None = None,
+        extra_sfx_wav: Path | None = None,
     ) -> Path:
         work_dir.mkdir(parents=True, exist_ok=True)
         w, h = self.config.video_resolution
@@ -155,13 +156,27 @@ class VideoAssembler:
         bgm_wav = self._generate_soft_music(total_duration + 1.0, work_dir / "bgm.wav")
         output_video.parent.mkdir(parents=True, exist_ok=True)
 
+        has_sfx = extra_sfx_wav is not None and extra_sfx_wav.exists()
         has_logo = self.config.logo_path.exists()
         inputs = ["-i", str(merged_raw), "-i", str(bgm_wav)]
+        next_idx = 2
+        sfx_idx = -1
+        logo_idx = -1
+        if has_sfx:
+            inputs.extend(["-i", str(extra_sfx_wav)])
+            sfx_idx = next_idx
+            next_idx += 1
         if has_logo:
             inputs.extend(["-i", str(self.config.logo_path)])
+            logo_idx = next_idx
 
         v_chain = "[0:v]"
-        filter_parts = [f"[0:a][1:a]amix=inputs=2:duration=first:dropout_transition=2,volume=1.3[aout]"]
+        if has_sfx:
+            filter_parts = [
+                f"[0:a][1:a][{sfx_idx}:a]amix=inputs=3:duration=first:dropout_transition=2:normalize=0[aout]"
+            ]
+        else:
+            filter_parts = [f"[0:a][1:a]amix=inputs=2:duration=first:dropout_transition=2,volume=1.3[aout]"]
 
         if self.config.burn_subtitles:
             srt_path = self._write_srt(audios, work_dir / "subtitles.srt")
@@ -173,7 +188,7 @@ class VideoAssembler:
 
         if has_logo:
             logo_size = max(110, w // 12)
-            filter_parts.append(f"[2:v]scale={logo_size}:{logo_size}[logo]")
+            filter_parts.append(f"[{logo_idx}:v]scale={logo_size}:{logo_size}[logo]")
             filter_parts.append(f"{v_chain}[logo]overlay=W-w-28:28[vout]")
         else:
             filter_parts.append(f"{v_chain}copy[vout]")

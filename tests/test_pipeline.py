@@ -3,11 +3,14 @@
 from pathlib import Path
 
 from config import Config
+from src.drawing_generator import CURATED_BLUEPRINTS, DrawingGenerator, _is_valid_svg_path
+from src.drawing_renderer import _build_step_sfx_wav
 from src.premiere_exporter import export_premiere_xml
 from src.quota_manager import COST_PER_VIDEO_CYCLE, QuotaManager
 from src.story_generator import StoryGenerator
 from src.trend_finder import TrendFinder
 from src.voice_generator import SceneAudio
+from src.youtube_uploader import _sanitize_tags
 
 
 def test_quota_manager_daily_calculation(tmp_path: Path) -> None:
@@ -64,3 +67,51 @@ def test_premiere_xml_export(tmp_path: Path) -> None:
     )
     assert out_xml.exists()
     assert "<xmeml version=\"4\">" in out_xml.read_text(encoding="utf-8")
+
+
+def test_drawing_curated_blueprints_and_sfx(tmp_path: Path) -> None:
+    cfg = Config(db_path=tmp_path / "state.db", output_dir=tmp_path / "out", story_language="hi")
+    qm = QuotaManager(db_path=cfg.db_path)
+    tf = TrendFinder(cfg, qm)
+    dg = DrawingGenerator(cfg)
+
+    ideas = tf.find_viral_ideas(dry_run=True, content_mode="draw_color")
+    assert len(ideas) >= 6
+
+    for fn in CURATED_BLUEPRINTS:
+        bp = fn()
+        pkg = dg.generate_lesson(ideas[0], dry_run=True, topic_override=bp["topic_id"], chapters=1)
+        assert pkg.title
+        assert len(pkg.palette) >= 3
+        draw_steps = [s for s in pkg.steps if s.phase == "draw"]
+        color_steps = [s for s in pkg.steps if s.phase == "color"]
+        assert len(draw_steps) >= 2
+        assert len(color_steps) >= 2
+        for s in draw_steps:
+            assert all(_is_valid_svg_path(st.path_d) for st in s.strokes)
+        for s in color_steps:
+            assert all(_is_valid_svg_path(rg.path_d) for rg in s.regions)
+        story = pkg.to_story_package()
+        assert len(story.scenes) == len(pkg.steps)
+
+    mega_pkg = dg.generate_lesson(ideas[0], dry_run=True, topic_override="cute_house", chapters=4)
+    assert len(mega_pkg.chapter_subjects) == 4
+    assert any(s.phase == "quiz" for s in mega_pkg.steps)
+    assert len(mega_pkg.steps) >= 25
+
+    clean_tags = _sanitize_tags(["tag<" + str(i) + ">" + "x" * 60 for i in range(20)])
+    assert sum(len(t) + 2 for t in clean_tags) <= 480
+
+    audios = [
+        SceneAudio(
+            scene_number=s.step_number,
+            audio_path=tmp_path / f"s_{s.step_number}.mp3",
+            duration_seconds=2.5,
+            narration=s.narration,
+        )
+        for s in mega_pkg.steps
+    ]
+    sfx = _build_step_sfx_wav(mega_pkg.steps, audios, tmp_path / "sfx.wav")
+    assert sfx.exists()
+    assert sfx.stat().st_size > 1000
+

@@ -16,6 +16,8 @@ QUOTA_COSTS = {
     "search.list": 100,
     "videos.list": 1,
     "channels.list": 1,
+    "playlistItems.list": 1,
+    "playlistItems.insert": 50,
     "videos.insert": 1600,
     "thumbnails.set": 50,
 }
@@ -38,6 +40,9 @@ class Config:
     youtube_privacy_status: str = os.getenv("YOUTUBE_PRIVACY_STATUS", "private")
     youtube_made_for_kids: bool = os.getenv("YOUTUBE_MADE_FOR_KIDS", "true").lower() == "true"
     youtube_contains_synthetic_media: bool = os.getenv("YOUTUBE_CONTAINS_SYNTHETIC_MEDIA", "true").lower() == "true"
+    youtube_category_id: str = os.getenv("YOUTUBE_CATEGORY_ID", "")
+    youtube_playlist_id: str = os.getenv("YOUTUBE_PLAYLIST_ID", "")
+    youtube_default_language: str = os.getenv("YOUTUBE_DEFAULT_LANGUAGE", os.getenv("STORY_LANGUAGE", "hi"))
 
     # Gemini
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
@@ -61,7 +66,10 @@ class Config:
     )
     veo_model: str = os.getenv("VEO_MODEL", "veo-3.1-generate-001")
 
-    # Video Format
+    # Video Format & Pipeline Mode
+    content_mode: str = os.getenv("CONTENT_MODE", "story")
+    drawing_topic: str = os.getenv("DRAWING_TOPIC", "")
+    drawing_chapters: int = int(os.getenv("DRAWING_CHAPTERS", "7"))
     video_format: str = os.getenv("VIDEO_FORMAT", "shorts")
     burn_subtitles: bool = os.getenv("BURN_SUBTITLES", "false").lower() == "true"
     logo_path: Path = BASE_DIR / os.getenv("LOGO_PATH", "assets/logo.png")
@@ -71,6 +79,16 @@ class Config:
             for n in os.getenv(
                 "TARGET_NICHES",
                 "3d kids bedtime story,3d cartoon moral story for kids,pixar style kids story",
+            ).split(",")
+            if n.strip()
+        ]
+    )
+    drawing_niches: list[str] = field(
+        default_factory=lambda: [
+            n.strip()
+            for n in os.getenv(
+                "DRAWING_NICHES",
+                "how to draw and color for kids,learn drawing and fill color for kids,kids drawing and coloring step by step",
             ).split(",")
             if n.strip()
         ]
