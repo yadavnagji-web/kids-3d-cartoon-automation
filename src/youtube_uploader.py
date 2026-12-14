@@ -72,6 +72,11 @@ class YouTubeUploader:
             if creds and creds.expired and creds.refresh_token:
                 creds.refresh(Request())
             else:
+                if os.getenv("CI", "").lower() == "true":
+                    raise RuntimeError(
+                        "YouTube OAuth credentials are missing or expired in CI. "
+                        "Add valid YOUTUBE_CLIENT_SECRETS_JSON and YOUTUBE_TOKEN_JSON to GitHub Actions Secrets."
+                    )
                 if not self.config.youtube_client_secrets.exists():
                     raise FileNotFoundError(
                         f"OAuth client secrets not found at {self.config.youtube_client_secrets}"

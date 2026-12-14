@@ -115,3 +115,22 @@ def test_drawing_curated_blueprints_and_sfx(tmp_path: Path) -> None:
     assert sfx.exists()
     assert sfx.stat().st_size > 1000
 
+
+def test_ci_missing_youtube_credentials_error(tmp_path: Path, monkeypatch) -> None:
+    import pytest
+    from src.youtube_uploader import YouTubeUploader
+
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.delenv("YOUTUBE_CLIENT_SECRETS_JSON", raising=False)
+    monkeypatch.delenv("YOUTUBE_TOKEN_JSON", raising=False)
+    cfg = Config(
+        db_path=tmp_path / "state.db",
+        output_dir=tmp_path / "out",
+        youtube_client_secrets=tmp_path / "missing_secrets.json",
+        youtube_token_file=tmp_path / "missing_token.json",
+    )
+    qm = QuotaManager(db_path=cfg.db_path)
+    uploader = YouTubeUploader(cfg, qm)
+    with pytest.raises(RuntimeError, match="GitHub Actions Secrets"):
+        uploader.get_authenticated_service()
+
