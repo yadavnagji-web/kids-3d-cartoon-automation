@@ -134,3 +134,20 @@ def test_ci_missing_youtube_credentials_error(tmp_path: Path, monkeypatch) -> No
     with pytest.raises(RuntimeError, match="GitHub Actions Secrets"):
         uploader.get_authenticated_service()
 
+
+def test_drawings_do_not_repeat_across_consecutive_videos(tmp_path: Path) -> None:
+    cfg = Config(db_path=tmp_path / "state.db", output_dir=tmp_path / "out", story_language="hi")
+    qm = QuotaManager(db_path=cfg.db_path)
+    tf = TrendFinder(cfg, qm)
+    dg = DrawingGenerator(cfg)
+
+    ideas = tf.find_viral_ideas(dry_run=True, content_mode="draw_color")
+    pkg1 = dg.generate_lesson(ideas[0], dry_run=True, chapters=7, usage_counts=qm.get_drawing_usage_counts())
+    assert len(set(pkg1.chapter_topic_ids)) == 7
+    qm.record_drawing_topics(pkg1.chapter_topic_ids)
+
+    pkg2 = dg.generate_lesson(ideas[1], dry_run=True, chapters=7, usage_counts=qm.get_drawing_usage_counts())
+    assert len(set(pkg2.chapter_topic_ids)) == 7
+    # Video 2's 7 chapters must not repeat any of Video 1's 7 chapters (since 15 curated blueprints exist)
+    assert set(pkg1.chapter_topic_ids).isdisjoint(set(pkg2.chapter_topic_ids))
+

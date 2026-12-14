@@ -66,6 +66,15 @@ class QuotaManager:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS drawing_history (
+                    topic_id TEXT PRIMARY KEY,
+                    use_count INTEGER NOT NULL DEFAULT 1,
+                    last_used_at TEXT NOT NULL
+                )
+                """
+            )
 
     def record_usage(self, operation: str, units: int | None = None) -> int:
         """Record YouTube API quota units consumed for an operation."""
@@ -152,3 +161,28 @@ class QuotaManager:
                 """,
                 (source_video_id, source_title, niche, generated_title, uploaded_video_id, status, day, now),
             )
+
+    def record_drawing_topics(self, topic_ids: list[str]) -> None:
+        """Record which drawing topic_ids were used so future videos avoid repeating them."""
+        now = datetime.now(timezone.utc).isoformat()
+        clean_ids = [t.strip() for t in topic_ids if t and t.strip()]
+        if not clean_ids:
+            return
+        with self._connect() as conn:
+            for tid in clean_ids:
+                conn.execute(
+                    """
+                    INSERT INTO drawing_history (topic_id, use_count, last_used_at)
+                    VALUES (?, 1, ?)
+                    ON CONFLICT(topic_id) DO UPDATE SET
+                        use_count = drawing_history.use_count + 1,
+                        last_used_at = excluded.last_used_at
+                    """,
+                    (tid, now),
+                )
+
+    def get_drawing_usage_counts(self) -> dict[str, int]:
+        """Return {topic_id: use_count} for all previously rendered drawing topics."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT topic_id, use_count FROM drawing_history").fetchall()
+        return {str(r[0]): int(r[1]) for r in rows}

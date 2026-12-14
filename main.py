@@ -69,7 +69,8 @@ def _run_draw_color_job(
     topic_override: str,
     chapters: int,
     cleanup_work: bool = False,
-) -> tuple[StoryPackage, Path, Path, Path]:
+    usage_counts: dict[str, int] | None = None,
+) -> tuple[StoryPackage, Path, Path, Path, list[str]]:
     """Run one complete Learn-to-Draw & Fill-Color video job."""
     draw_gen = DrawingGenerator(cfg)
     draw_renderer = DrawingRenderer(cfg)
@@ -79,6 +80,7 @@ def _run_draw_color_job(
         dry_run=dry_run,
         topic_override=topic_override,
         chapters=chapters,
+        usage_counts=usage_counts,
     )
     story = pkg.to_story_package()
     print(f"Generated Draw & Color Title: {story.title}", flush=True)
@@ -126,7 +128,7 @@ def _run_draw_color_job(
     if cleanup_work and assets_work.exists():
         shutil.rmtree(assets_work, ignore_errors=True)
 
-    return story, final_video, thumbnail_path, job_dir
+    return story, final_video, thumbnail_path, job_dir, pkg.chapter_topic_ids
 
 
 def run_pipeline(
@@ -209,22 +211,20 @@ def run_pipeline(
             print("Remaining quota after search cannot afford an upload today. Stopping.")
             return
 
-    all_topic_ids = [fn()["topic_id"] for fn in CURATED_BLUEPRINTS]
-
     for idx, idea in enumerate(ideas[:target_count], start=1):
         print(f"\n=== [{idx}/{target_count}] Processing Idea: {idea.title} (Score: {idea.viral_score}) ===")
         if active_pipeline == "draw_color":
-            # Ensure each video in a multi-video daily batch uses a distinct hero drawing when no explicit topic is pinned
-            batch_topic = active_topic or (all_topic_ids[(idx - 1 + datetime.now().timetuple().tm_yday) % len(all_topic_ids)] if target_count > 1 and idx > 1 else "")
-            story, final_video, thumbnail_path, job_dir = _run_draw_color_job(
+            usage_counts = qm.get_drawing_usage_counts()
+            story, final_video, thumbnail_path, job_dir, used_topics = _run_draw_color_job(
                 cfg=cfg,
                 idea=idea,
                 voice_gen=voice_gen,
                 assembler=assembler,
                 dry_run=dry_run,
-                topic_override=batch_topic,
+                topic_override=active_topic,
                 chapters=active_chapters,
                 cleanup_work=auto_cleanup,
+                usage_counts=usage_counts,
             )
             print(f"Video rendered: {final_video}", flush=True)
             video_id = uploader.upload(
@@ -237,6 +237,8 @@ def run_pipeline(
             if auto_cleanup and final_video.exists() and not dry_run:
                 shutil.rmtree(job_dir, ignore_errors=True)
             status = "dry_run" if dry_run else "uploaded"
+            if not dry_run:
+                qm.record_drawing_topics(used_topics)
             qm.record_video_run(
                 source_video_id=idea.video_id,
                 source_title=idea.title,

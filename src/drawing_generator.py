@@ -77,6 +77,7 @@ class DrawingPackage:
     steps: list[DrawingStep]
     chapter_palettes: dict[int, list[dict[str, str]]] = field(default_factory=dict)
     chapter_subjects: dict[int, dict[str, str]] = field(default_factory=dict)
+    chapter_topic_ids: list[str] = field(default_factory=list)
 
     def to_scenes(self) -> list[Scene]:
         return [
@@ -1776,25 +1777,57 @@ class DrawingGenerator:
         idea: ViralVideoIdea,
         chapters: int = 4,
         topic_override: str = "",
+        usage_counts: dict[str, int] | None = None,
     ) -> list[dict[str, Any]]:
-        """Pick `chapters` distinct drawings starting with the hero matching `idea`/`topic_override`."""
+        """Pick `chapters` distinct drawings, prioritizing unused / least-used topics."""
         built = self._all_blueprints()
-        hero = self._select_curated_blueprint(idea, topic_override=topic_override)
+        counts = usage_counts or {}
+
+        if topic_override:
+            hero = self._select_curated_blueprint(idea, topic_override=topic_override)
+        elif counts:
+            # Prefer a blueprint that matches the idea if still unused; otherwise pick least-used
+            candidate = self._select_curated_blueprint(idea, topic_override="")
+            min_use = min(counts.get(bp["topic_id"], 0) for bp in built)
+            if counts.get(candidate["topic_id"], 0) <= min_use:
+                hero = candidate
+            else:
+                least_used = [bp for bp in built if counts.get(bp["topic_id"], 0) == min_use]
+                seed_h = int(hashlib.sha256(f"{idea.video_id}:{idea.title}".encode("utf-8")).hexdigest()[:8], 16)
+                hero = least_used[seed_h % len(least_used)]
+        else:
+            hero = self._select_curated_blueprint(idea, topic_override="")
+
         rest = [bp for bp in built if bp["topic_id"] != hero["topic_id"]]
         seed_val = int(hashlib.sha256(f"{idea.video_id}:{idea.title}".encode("utf-8")).hexdigest()[:8], 16)
         ordered: list[dict[str, Any]] = [hero]
         if rest:
-            offset = seed_val % len(rest)
-            step = 3 if len(rest) > 4 else 1
-            for k in range(chapters - 1):
-                pick = rest[(offset + k * step) % len(rest)]
-                if pick["topic_id"] not in [x["topic_id"] for x in ordered]:
-                    ordered.append(pick)
-                else:
-                    for alt in rest:
-                        if alt["topic_id"] not in [x["topic_id"] for x in ordered]:
-                            ordered.append(alt)
-                            break
+            if counts:
+                # Deterministic tie-break among equal use counts, always preferring least-used first
+                rest_sorted = sorted(
+                    rest,
+                    key=lambda bp: (
+                        counts.get(bp["topic_id"], 0),
+                        int(hashlib.sha256(f"{seed_val}:{bp['topic_id']}".encode("utf-8")).hexdigest()[:8], 16),
+                    ),
+                )
+                for bp in rest_sorted:
+                    if len(ordered) >= chapters:
+                        break
+                    if bp["topic_id"] not in [x["topic_id"] for x in ordered]:
+                        ordered.append(bp)
+            else:
+                offset = seed_val % len(rest)
+                step = 3 if len(rest) > 4 else 1
+                for k in range(chapters - 1):
+                    pick = rest[(offset + k * step) % len(rest)]
+                    if pick["topic_id"] not in [x["topic_id"] for x in ordered]:
+                        ordered.append(pick)
+                    else:
+                        for alt in rest:
+                            if alt["topic_id"] not in [x["topic_id"] for x in ordered]:
+                                ordered.append(alt)
+                                break
         return ordered[:chapters]
 
     def _build_local_package(self, bp: dict[str, Any]) -> DrawingPackage:
@@ -1870,6 +1903,7 @@ class DrawingGenerator:
             steps=steps,
             chapter_palettes={1: bp["palette"]},
             chapter_subjects={1: {"hi": bp["subject_hi"], "en": bp["subject_en"]}},
+            chapter_topic_ids=[bp["topic_id"]],
         )
 
     def _build_mega_package(self, bps: list[dict[str, Any]]) -> DrawingPackage:
@@ -2051,6 +2085,7 @@ class DrawingGenerator:
             steps=steps,
             chapter_palettes=chapter_palettes,
             chapter_subjects=chapter_subjects,
+            chapter_topic_ids=[b["topic_id"] for b in bps],
         )
 
     def _enhance_with_gemini(self, pkg: DrawingPackage) -> DrawingPackage:
@@ -2255,10 +2290,16 @@ Ensure at least 2 draw steps and 2 color steps. Every SVG path MUST start with M
         dry_run: bool = False,
         topic_override: str = "",
         chapters: int = 7,
+        usage_counts: dict[str, int] | None = None,
     ) -> DrawingPackage:
         """Generate a drawing & coloring lesson (multi-chapter mega episode by default)."""
         chapters = max(1, chapters)
-        bps = self._select_mega_blueprints(idea, chapters=chapters, topic_override=topic_override)
+        bps = self._select_mega_blueprints(
+            idea,
+            chapters=chapters,
+            topic_override=topic_override,
+            usage_counts=usage_counts,
+        )
 
         # If user asked for a specific unseen topic, synthesize Chapter 1 with Gemini SVG
         if topic_override:
