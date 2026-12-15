@@ -314,20 +314,35 @@ def run_pipeline(
 
 
 class handler(BaseHTTPRequestHandler):
-    """Vercel Python serverless entrypoint for status checks."""
+    """Vercel Python serverless entrypoint for status checks and cron triggers."""
 
-    def do_GET(self) -> None:  # noqa: N802
-        payload = {
-            "status": "ok",
-            "service": "3D Kids Cartoon YouTube Automation",
-            "note": "Video rendering with FFmpeg runs locally via main.py --mode daily-quota (5 AM Windows Scheduler).",
-        }
+    def _send_json(self, status_code: int, payload: dict) -> None:
         body = json.dumps(payload, indent=2).encode("utf-8")
-        self.send_response(200)
+        self.send_response(status_code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_GET(self) -> None:  # noqa: N802
+        path = self.path.split("?", 1)[0]
+        if path == "/api/trigger-daily":
+            cron_secret = os.environ.get("CRON_SECRET", "").strip()
+            if cron_secret and self.headers.get("Authorization", "") != f"Bearer {cron_secret}":
+                self._send_json(401, {"status": "unauthorized"})
+                return
+            from src.github_trigger import trigger_daily_workflow
+
+            code, result = trigger_daily_workflow()
+            self._send_json(code, result)
+            return
+
+        payload = {
+            "status": "ok",
+            "service": "3D Kids Cartoon YouTube Automation",
+            "cron_endpoint": "/api/trigger-daily (30 23 * * * UTC = 5:00 AM IST)",
+        }
+        self._send_json(200, payload)
 
 
 def main() -> None:
