@@ -2,8 +2,8 @@ name: Daily Kids Draw & Color YouTube Automation
 
 on:
   schedule:
-    # Runs daily at 23:30 UTC (05:00 AM IST)
-    - cron: "30 23 * * *"
+    # Backup schedule at 23:42 UTC (05:12 AM IST) off-peak minute in case Vercel Cron is delayed
+    - cron: "42 23 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -27,6 +27,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: daily-youtube-automation
+  cancel-in-progress: false
 
 jobs:
   render-and-upload:
