@@ -94,7 +94,7 @@ jobs:
           YOUTUBE_CONTAINS_SYNTHETIC_MEDIA: "true"
           YOUTUBE_CATEGORY_ID: "27"
           YOUTUBE_DEFAULT_LANGUAGE: "hi"
-          YOUTUBE_PLAYLIST_ID: ${{ vars.YOUTUBE_PLAYLIST_ID || '' }}
+          YOUTUBE_PLAYLIST_ID: ${{ vars.YOUTUBE_PLAYLIST_ID || 'PLLhHu3IggvuM' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SOCIAL_WEBHOOK_URL: ${{ secrets.SOCIAL_WEBHOOK_URL }}
