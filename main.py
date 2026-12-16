@@ -84,6 +84,11 @@ def _run_draw_color_job(
         usage_counts=usage_counts,
     )
     story = pkg.to_story_package()
+    if cfg.video_format == "shorts":
+        if "#shorts" not in story.title.lower() and len(story.title) <= 92:
+            story.title = f"{story.title} #Shorts"
+        if "#shorts" not in story.description.lower():
+            story.description = f"{story.description}\n\n#Shorts #KidsDrawing"[:5000]
     print(f"Generated Draw & Color Title: {story.title}", flush=True)
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
