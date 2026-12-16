@@ -17,6 +17,7 @@ from src.drawing_generator import CURATED_BLUEPRINTS, DrawingGenerator, DrawingP
 from src.drawing_renderer import DrawingRenderer
 from src.premiere_exporter import export_premiere_xml
 from src.quota_manager import QuotaManager
+from src.social_promoter import promote_uploaded_video
 from src.story_generator import StoryGenerator, StoryPackage
 from src.trend_finder import DRAWING_FALLBACK_IDEAS, TrendFinder, ViralVideoIdea
 from src.veo_generator import VeoVideoGenerator
@@ -239,6 +240,16 @@ def run_pipeline(
             status = "dry_run" if dry_run else "uploaded"
             if not dry_run:
                 qm.record_drawing_topics(used_topics)
+                promo = promote_uploaded_video(
+                    cfg,
+                    video_id=video_id,
+                    title=story.title,
+                    description=story.description,
+                    tags=story.tags,
+                    dry_run=dry_run,
+                )
+                if promo:
+                    print(f"Auto-promotion results: {promo}", flush=True)
             qm.record_video_run(
                 source_video_id=idea.video_id,
                 source_title=idea.title,

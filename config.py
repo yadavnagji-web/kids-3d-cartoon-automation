@@ -44,6 +44,11 @@ class Config:
     youtube_playlist_id: str = os.getenv("YOUTUBE_PLAYLIST_ID", "")
     youtube_default_language: str = os.getenv("YOUTUBE_DEFAULT_LANGUAGE", os.getenv("STORY_LANGUAGE", "hi"))
 
+    # Auto-promotion (optional Telegram / Webhook)
+    telegram_bot_token: str = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    telegram_chat_id: str = os.getenv("TELEGRAM_CHAT_ID", "")
+    social_webhook_url: str = os.getenv("SOCIAL_WEBHOOK_URL", "")
+
     # Gemini
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
