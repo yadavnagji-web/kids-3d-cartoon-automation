@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Run mode (daily-quota uploads 5 videos/day)"
+        description: "Run mode (daily-quota uploads 1 video/day)"
         required: true
         default: "daily-quota"
         type: choice
@@ -73,7 +73,7 @@ jobs:
       - name: Run unit tests
         run: python -m pytest tests -q
 
-      - name: Generate & Upload Daily Drawing Videos (5/day)
+      - name: Generate & Upload Daily Drawing Video (1/day)
         env:
           CI: "true"
           PYTHONUNBUFFERED: "1"
@@ -87,7 +87,7 @@ jobs:
           STORY_LANGUAGE: hi
           EDGE_TTS_VOICE: hi-IN-SwaraNeural
           DRAWING_CHAPTERS: ${{ inputs.chapters || '7' }}
-          MAX_VIDEOS_PER_DAY: "5"
+          MAX_VIDEOS_PER_DAY: "1"
           YOUTUBE_DAILY_QUOTA_LIMIT: "10000"
           YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS || 'public' }}
           YOUTUBE_MADE_FOR_KIDS: "true"

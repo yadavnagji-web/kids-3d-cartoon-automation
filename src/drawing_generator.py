@@ -2116,12 +2116,17 @@ class DrawingGenerator:
 You are an expert Kids YouTube Drawing & Coloring channel writer (Kidshome).
 {lang_hint}
 
+Title rules:
+- MUST explicitly name 2-3 specific drawing subjects from the steps below (e.g. आम, कार, तितली, Mango, Butterfly) so every video has a unique, searchable title.
+- Do NOT use generic repeated titles like "Mega Art Class: 7 Cute Drawings & Colors for Kids".
+- Strictly use 100% kid-safe, family-friendly words only (no ambiguous, adult, or inappropriate words).
+
 Rewrite fresh, energetic, cheerful narrations (1-2 natural sentences each, ~14-24 words per step) and YouTube SEO metadata for these exact {len(pkg.steps)} steps:
 {json.dumps(step_outline, ensure_ascii=False)}
 
 Return ONLY valid JSON:
 {{
-  "title": "Catchy YouTube title under 90 chars",
+  "title": "Unique, kid-safe YouTube title naming specific drawings (under 90 chars)",
   "description": "Engaging description with 5 hashtags",
   "tags": ["10 to 12 SEO tags"],
   "moral": "Short encouraging thought",
