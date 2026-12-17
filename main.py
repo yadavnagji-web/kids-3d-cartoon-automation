@@ -156,6 +156,7 @@ def run_pipeline(
         db_path=cfg.db_path,
         daily_limit=cfg.youtube_daily_quota_limit,
         max_videos_per_day=cfg.max_videos_per_day,
+        video_format=cfg.video_format,
     )
 
     uploader = YouTubeUploader(cfg, qm)

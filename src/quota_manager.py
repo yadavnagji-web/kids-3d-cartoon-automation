@@ -28,10 +28,17 @@ def current_quota_day() -> str:
 class QuotaManager:
     """Tracks daily YouTube API quota usage and processed/uploaded videos."""
 
-    def __init__(self, db_path: Path, daily_limit: int = 10000, max_videos_per_day: int = 5) -> None:
+    def __init__(
+        self,
+        db_path: Path,
+        daily_limit: int = 10000,
+        max_videos_per_day: int = 5,
+        video_format: str = "",
+    ) -> None:
         self.db_path = db_path
         self.daily_limit = daily_limit
         self.max_videos_per_day = max_videos_per_day
+        self.video_format = video_format.strip().lower()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 
@@ -61,11 +68,15 @@ class QuotaManager:
                     generated_title TEXT,
                     uploaded_video_id TEXT,
                     status TEXT NOT NULL,
+                    video_format TEXT DEFAULT 'landscape',
                     quota_day TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 )
                 """
             )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(video_history)").fetchall()}
+            if "video_format" not in cols:
+                conn.execute("ALTER TABLE video_history ADD COLUMN video_format TEXT DEFAULT 'landscape'")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS drawing_history (
@@ -100,13 +111,20 @@ class QuotaManager:
     def get_remaining_today(self, day: str | None = None) -> int:
         return max(0, self.daily_limit - self.get_used_today(day))
 
-    def get_uploaded_count_today(self, day: str | None = None) -> int:
+    def get_uploaded_count_today(self, day: str | None = None, video_format: str | None = None) -> int:
         day = day or current_quota_day()
+        fmt = (self.video_format if video_format is None else video_format).strip().lower()
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT COUNT(*) FROM video_history WHERE quota_day = ? AND status = 'uploaded'",
-                (day,),
-            ).fetchone()
+            if fmt:
+                row = conn.execute(
+                    "SELECT COUNT(*) FROM video_history WHERE quota_day = ? AND status = 'uploaded' AND COALESCE(video_format, 'landscape') = ?",
+                    (day, fmt),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT COUNT(*) FROM video_history WHERE quota_day = ? AND status = 'uploaded'",
+                    (day,),
+                ).fetchone()
         return int(row[0]) if row else 0
 
     def can_afford(self, units: int) -> bool:
@@ -144,22 +162,25 @@ class QuotaManager:
         generated_title: str,
         status: str,
         uploaded_video_id: str = "",
+        video_format: str | None = None,
     ) -> None:
         day = current_quota_day()
         now = datetime.now(timezone.utc).isoformat()
+        fmt = (self.video_format if video_format is None else video_format).strip().lower() or "landscape"
         with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO video_history (
                     source_video_id, source_title, niche, generated_title,
-                    uploaded_video_id, status, quota_day, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    uploaded_video_id, status, video_format, quota_day, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(source_video_id) DO UPDATE SET
                     generated_title = excluded.generated_title,
                     uploaded_video_id = excluded.uploaded_video_id,
-                    status = excluded.status
+                    status = excluded.status,
+                    video_format = excluded.video_format
                 """,
-                (source_video_id, source_title, niche, generated_title, uploaded_video_id, status, day, now),
+                (source_video_id, source_title, niche, generated_title, uploaded_video_id, status, fmt, day, now),
             )
 
     def record_drawing_topics(self, topic_ids: list[str]) -> None:

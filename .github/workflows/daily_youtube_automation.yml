@@ -24,6 +24,15 @@ on:
         required: true
         default: "7"
         type: string
+      video_type:
+        description: "Which video(s) to generate & upload"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - long_only
+          - short_only
 
 permissions:
   contents: read
@@ -74,6 +83,7 @@ jobs:
         run: python -m pytest tests -q
 
       - name: Generate & Upload Daily Drawing Video (1/day)
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.video_type != 'short_only' }}
         env:
           CI: "true"
           PYTHONUNBUFFERED: "1"
@@ -106,6 +116,7 @@ jobs:
           fi
 
       - name: Generate & Upload Daily Drawing Short (1/day)
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.video_type != 'long_only' }}
         env:
           CI: "true"
           PYTHONUNBUFFERED: "1"
@@ -119,7 +130,7 @@ jobs:
           STORY_LANGUAGE: hi
           EDGE_TTS_VOICE: hi-IN-SwaraNeural
           DRAWING_CHAPTERS: "1"
-          MAX_VIDEOS_PER_DAY: "2"
+          MAX_VIDEOS_PER_DAY: "1"
           YOUTUBE_DAILY_QUOTA_LIMIT: "10000"
           YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS || 'public' }}
           YOUTUBE_MADE_FOR_KIDS: "true"

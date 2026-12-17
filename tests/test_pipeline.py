@@ -151,3 +151,19 @@ def test_drawings_do_not_repeat_across_consecutive_videos(tmp_path: Path) -> Non
     # Video 2's 7 chapters must not repeat any of Video 1's 7 chapters (since 15 curated blueprints exist)
     assert set(pkg1.chapter_topic_ids).isdisjoint(set(pkg2.chapter_topic_ids))
 
+
+def test_quota_manager_per_format_independence(tmp_path: Path) -> None:
+    db_path = tmp_path / "state.db"
+    qm_short = QuotaManager(db_path=db_path, daily_limit=10000, max_videos_per_day=1, video_format="shorts")
+    qm_short.record_usage("videos.insert")
+    qm_short.record_usage("thumbnails.set")
+    qm_short.record_video_run("short_1", "Short 1", "kids", "Short Title #Shorts", "uploaded", "yt_s1")
+
+    assert qm_short.get_uploaded_count_today() == 1
+    assert qm_short.max_uploads_after_search_today() == 0
+
+    qm_long = QuotaManager(db_path=db_path, daily_limit=10000, max_videos_per_day=1, video_format="landscape")
+    assert qm_long.get_uploaded_count_today() == 0
+    assert qm_long.max_uploads_after_search_today() == 1
+
+
