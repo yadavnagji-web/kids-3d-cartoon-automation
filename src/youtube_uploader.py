@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import time
@@ -67,19 +68,24 @@ class YouTubeUploader:
         creds: Credentials | None = None
         token_path = self.config.youtube_token_file
         if token_path.exists():
-            creds = Credentials.from_authorized_user_file(str(token_path), SCOPES)
-            if (
-                creds
-                and creds.scopes
-                and not set(SCOPES).issubset(set(creds.scopes))
-                and os.getenv("CI", "").lower() != "true"
-            ):
+            try:
+                saved_scopes = set(json.loads(token_path.read_text(encoding="utf-8")).get("scopes") or [])
+            except Exception:
+                saved_scopes = set()
+            if saved_scopes and not set(SCOPES).issubset(saved_scopes) and os.getenv("CI", "").lower() != "true":
                 creds = None
+            else:
+                creds = Credentials.from_authorized_user_file(str(token_path), SCOPES)
 
         if not creds or not creds.valid:
             if creds and creds.expired and creds.refresh_token:
-                creds.refresh(Request())
-            else:
+                try:
+                    creds.refresh(Request())
+                except Exception:
+                    if os.getenv("CI", "").lower() == "true":
+                        raise
+                    creds = None
+            if not creds or not creds.valid:
                 if os.getenv("CI", "").lower() == "true":
                     raise RuntimeError(
                         "YouTube OAuth credentials are missing or expired in CI. "
