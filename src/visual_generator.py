@@ -35,7 +35,16 @@ MOOD_PALETTES = {
 
 
 def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    for candidate in ("arialbd.ttf", "arial.ttf", "seguisb.ttf", "DejaVuSans-Bold.ttf"):
+    for candidate in (
+        "NirmalaB.ttf",
+        "Nirmala.ttf",
+        "mangal.ttf",
+        "NotoSansDevanagari-Bold.ttf",
+        "arialbd.ttf",
+        "arial.ttf",
+        "seguisb.ttf",
+        "DejaVuSans-Bold.ttf",
+    ):
         try:
             return ImageFont.truetype(candidate, size)
         except OSError:
