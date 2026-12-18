@@ -68,6 +68,13 @@ class YouTubeUploader:
         token_path = self.config.youtube_token_file
         if token_path.exists():
             creds = Credentials.from_authorized_user_file(str(token_path), SCOPES)
+            if (
+                creds
+                and creds.scopes
+                and not set(SCOPES).issubset(set(creds.scopes))
+                and os.getenv("CI", "").lower() != "true"
+            ):
+                creds = None
 
         if not creds or not creds.valid:
             if creds and creds.expired and creds.refresh_token:
