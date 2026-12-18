@@ -15,6 +15,7 @@ from config import Config, load_config
 from src.blender_renderer import BlenderRenderer
 from src.drawing_generator import CURATED_BLUEPRINTS, DrawingGenerator, DrawingPackage
 from src.drawing_renderer import DrawingRenderer
+from src.fal_video_generator import FalVideoGenerator
 from src.premiere_exporter import export_premiere_xml
 from src.quota_manager import QuotaManager
 from src.social_promoter import promote_uploaded_video
@@ -200,6 +201,7 @@ def run_pipeline(
     visual_gen = VisualGenerator(cfg)
     blender_renderer = BlenderRenderer(cfg)
     veo_gen = VeoVideoGenerator(cfg)
+    fal_gen = FalVideoGenerator(cfg)
     assembler = VideoAssembler(cfg)
 
     print(f"Searching viral kids ideas (pipeline: {active_pipeline}, target count: {target_count})...")
@@ -290,7 +292,16 @@ def run_pipeline(
         assets_work = job_dir / "work"
 
         audios = voice_gen.generate_scene_audio(story.scenes, assets_work)
-        if cfg.visual_provider == "vertex_veo":
+        if cfg.visual_provider == "fal_video" and fal_gen.is_configured():
+            prebuilt_segments = [
+                fal_gen.generate_scene_segment(scene, audio, assets_work)
+                for scene, audio in zip(story.scenes, audios)
+            ]
+            thumbnail_path = visual_gen.generate_thumbnail(story, job_dir / "thumbnail.png", dry_run=dry_run)
+            final_video = assembler.assemble(
+                [], audios, assets_work, job_dir / "final_video.mp4", prebuilt_segments=prebuilt_segments
+            )
+        elif cfg.visual_provider == "vertex_veo":
             prebuilt_segments = [
                 veo_gen.generate_scene_segment(scene, audio, assets_work)
                 for scene, audio in zip(story.scenes, audios)

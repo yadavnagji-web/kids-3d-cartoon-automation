@@ -209,4 +209,47 @@ def test_auto_playlist_creation_and_insert(tmp_path: Path) -> None:
     mock_yt.playlistItems.return_value.insert.assert_called_once()
 
 
+def test_fal_video_generator_queue_flow(tmp_path: Path, monkeypatch) -> None:
+    from unittest.mock import MagicMock
+    from src.fal_video_generator import FalVideoGenerator
+    from src.story_generator import Scene
+
+    cfg = Config(
+        db_path=tmp_path / "state.db",
+        output_dir=tmp_path / "out",
+        fal_key="test_fal_key",
+        fal_video_model="fal-ai/wan/v2.2-5b/text-to-video",
+        video_format="shorts",
+    )
+    fg = FalVideoGenerator(cfg)
+    assert fg.is_configured() is True
+
+    mock_post = MagicMock()
+    mock_post.return_value.json.return_value = {
+        "status_url": "https://queue.fal.run/status/1",
+        "response_url": "https://queue.fal.run/res/1",
+    }
+    mock_get = MagicMock()
+    mock_get.side_effect = [
+        MagicMock(json=lambda: {"status": "COMPLETED"}),
+        MagicMock(json=lambda: {"video": {"url": "https://cdn.fal.ai/clip.mp4"}}),
+        MagicMock(content=b"fake_mp4_bytes"),
+    ]
+    mock_run = MagicMock()
+
+    monkeypatch.setattr("src.fal_video_generator.requests.post", mock_post)
+    monkeypatch.setattr("src.fal_video_generator.requests.get", mock_get)
+    monkeypatch.setattr("src.fal_video_generator.subprocess.run", mock_run)
+
+    audio_file = tmp_path / "a1.mp3"
+    audio_file.write_bytes(b"audio")
+    seg = fg.generate_scene_segment(
+        Scene(scene_number=1, narration="Hi", visual_prompt="3D fox", mood="warm"),
+        SceneAudio(scene_number=1, audio_path=audio_file, duration_seconds=4.0, narration="Hi"),
+        tmp_path / "work",
+    )
+    assert seg.name == "seg_01.mp4"
+    mock_run.assert_called_once()
+
+
 

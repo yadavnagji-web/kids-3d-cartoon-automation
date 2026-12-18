@@ -66,6 +66,7 @@ class Config:
     # Visuals
     visual_provider: str = os.getenv("VISUAL_PROVIDER", "blender_3d")
     fal_key: str = os.getenv("FAL_KEY", "")
+    fal_video_model: str = os.getenv("FAL_VIDEO_MODEL", "fal-ai/wan/v2.2-5b/text-to-video")
     vertex_project: str = os.getenv("GOOGLE_CLOUD_PROJECT", "stha-study-ai")
     vertex_location: str = os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1")
     vertex_credentials_file: Path = BASE_DIR / os.getenv(
