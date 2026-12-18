@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -23,6 +25,31 @@ class ViralVideoIdea:
     published_at: str
     niche: str
     viral_score: float
+    like_count: int = 0
+    comment_count: int = 0
+    is_short: bool = False
+
+
+def _extract_hashtags(text: str) -> list[str]:
+    """Extract clean hashtag keywords (without '#') from a video description."""
+    found = re.findall(r"#([A-Za-z0-9_\u0900-\u097F]{2,40})", text or "")
+    seen: set[str] = set()
+    result: list[str] = []
+    for tag in found:
+        low = tag.lower()
+        if low not in seen:
+            seen.add(low)
+            result.append(tag)
+    return result
+
+
+def _compute_viral_score(views: int, likes: int, comments: int, age_days: float) -> float:
+    """Rank videos by view velocity, engagement rate, and total viral reach."""
+    view_velocity = views / max(1.0, age_days)
+    engagement_ratio = (likes + comments * 5) / max(1, views)
+    engagement_bonus = 1.0 + min(0.75, engagement_ratio * 12.0)
+    scale_bonus = 1.0 + min(1.0, math.log10(max(10, views)) / 7.0)
+    return round(view_velocity * engagement_bonus * scale_bonus, 2)
 
 
 FALLBACK_IDEAS = [
@@ -116,16 +143,17 @@ class TrendFinder:
         self,
         niches: list[str] | None = None,
         max_results_per_niche: int = 25,
-        days_back: int = 30,
+        days_back: int = 90,
         dry_run: bool = False,
         content_mode: str = "story",
     ) -> list[ViralVideoIdea]:
-        """Search YouTube for recent high-performing videos in target niches."""
+        """Search YouTube for the most viral recent videos/Shorts in target niches."""
         default_niches = (
             self.config.drawing_niches if content_mode == "draw_color" else self.config.target_niches
         )
         niches = niches or default_niches
         fallback_pool = DRAWING_FALLBACK_IDEAS if content_mode == "draw_color" else FALLBACK_IDEAS
+        is_shorts = self.config.video_format == "shorts"
 
         has_api_key = bool(self.config.youtube_api_key) and "your_youtube" not in self.config.youtube_api_key
         if dry_run or (not has_api_key and self.oauth_service is None):
@@ -141,16 +169,22 @@ class TrendFinder:
         published_after = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%dT%H:%M:%SZ")
         ideas: list[ViralVideoIdea] = []
 
-        # Rotate 1 niche per run when multiple niches are configured to preserve 5 uploads/day quota (101 units vs 303)
+        # Pick 1 rotating niche + 1 viral Hindi/Shorts boost niche if quota allows, else 1 niche
         day_idx = datetime.now(timezone.utc).timetuple().tm_yday
-        active_niches = [niches[day_idx % len(niches)]] if len(niches) > 1 else niches
+        primary_niche = niches[day_idx % len(niches)]
+        active_niches = [primary_niche]
+        if len(niches) > 1 and self.quota_manager.can_afford(202):
+            secondary_niche = niches[(day_idx + 1) % len(niches)]
+            if secondary_niche != primary_niche:
+                active_niches.append(secondary_niche)
 
         for niche in active_niches:
             if not self.quota_manager.can_afford(101):
                 break
 
+            query = f"{niche} #shorts" if (is_shorts and "short" not in niche.lower()) else niche
             search_kwargs: dict[str, Any] = {
-                "q": niche,
+                "q": query,
                 "part": "id,snippet",
                 "type": "video",
                 "order": "viewCount",
@@ -158,6 +192,8 @@ class TrendFinder:
                 "maxResults": max_results_per_niche,
                 "safeSearch": "strict",
             }
+            if is_shorts:
+                search_kwargs["videoDuration"] = "short"
             if self.config.story_language == "hi":
                 search_kwargs["relevanceLanguage"] = "hi"
                 search_kwargs["regionCode"] = "IN"
@@ -188,22 +224,33 @@ class TrendFinder:
                     continue
                 stats = item.get("statistics", {})
                 views = int(stats.get("viewCount", 0))
+                likes = int(stats.get("likeCount", 0))
+                comments = int(stats.get("commentCount", 0))
                 pub_str = snippet.get("publishedAt", published_after)
                 pub_dt = datetime.fromisoformat(pub_str.replace("Z", "+00:00"))
                 age_days = max(1.0, (datetime.now(timezone.utc) - pub_dt).total_seconds() / 86400.0)
-                score = views / age_days
+                score = _compute_viral_score(views, likes, comments, age_days)
+
+                desc = snippet.get("description", "")
+                raw_tags = list(snippet.get("tags", [])[:12])
+                for ht in _extract_hashtags(desc):
+                    if ht.lower() not in {t.lower() for t in raw_tags}:
+                        raw_tags.append(ht)
 
                 ideas.append(
                     ViralVideoIdea(
                         video_id=item["id"],
                         title=snippet.get("title", ""),
-                        description=snippet.get("description", "")[:500],
-                        tags=snippet.get("tags", [])[:15],
+                        description=desc[:500],
+                        tags=raw_tags[:18],
                         channel_title=snippet.get("channelTitle", ""),
                         view_count=views,
                         published_at=pub_str,
                         niche=niche,
-                        viral_score=round(score, 2),
+                        viral_score=score,
+                        like_count=likes,
+                        comment_count=comments,
+                        is_short=is_shorts,
                     )
                 )
 

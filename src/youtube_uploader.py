@@ -21,6 +21,7 @@ from src.story_generator import StoryPackage
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/youtube.force-ssl",
 ]
 
 
@@ -157,19 +158,114 @@ class YouTubeUploader:
             ).execute()
             self.quota_manager.record_usage("thumbnails.set")
 
-        if self.config.youtube_playlist_id and self.quota_manager.can_afford(50):
+        if self.quota_manager.can_afford(50):
+            is_short = (
+                self.config.video_format == "shorts"
+                or "#shorts" in story.title.lower()
+            )
+            self._add_video_to_playlist(youtube, video_id, is_short=is_short)
+
+        return video_id
+
+    def _resolve_or_create_playlist(self, youtube: Any, is_short: bool = False) -> str | None:
+        """Find an existing Kidshome playlist on the channel or create one automatically."""
+        target_title = (
+            "Kidshome Kids Drawing & 3D Shorts 🎨"
+            if is_short
+            else "Kidshome Kids Drawing & 3D Cartoon Videos 🎨"
+        )
+        fallback_match = "shorts" if is_short else "drawing"
+
+        if self.quota_manager.can_afford(1):
+            try:
+                pl_resp = youtube.playlists().list(part="snippet", mine=True, maxResults=25).execute()
+                self.quota_manager.record_usage("playlists.list")
+                items = pl_resp.get("items", [])
+                for item in items:
+                    title = item.get("snippet", {}).get("title", "")
+                    if title.lower() == target_title.lower():
+                        return item["id"]
+                for item in items:
+                    title = item.get("snippet", {}).get("title", "").lower()
+                    if fallback_match in title or "kidshome" in title:
+                        return item["id"]
+            except Exception as exc:
+                print(f"Playlist lookup skipped ({exc}).")
+
+        if self.quota_manager.can_afford(50):
+            try:
+                created = (
+                    youtube.playlists()
+                    .insert(
+                        part="snippet,status",
+                        body={
+                            "snippet": {
+                                "title": target_title,
+                                "description": "Auto-curated kids drawing, coloring, and 3D cartoon videos by Kidshome.",
+                                "defaultLanguage": self.config.youtube_default_language or "hi",
+                            },
+                            "status": {"privacyStatus": self.config.youtube_privacy_status or "public"},
+                        },
+                    )
+                    .execute()
+                )
+                self.quota_manager.record_usage("playlists.insert")
+                new_id = created.get("id")
+                print(f"Created YouTube playlist '{target_title}' ({new_id}).", flush=True)
+                return new_id
+            except Exception as exc:
+                print(f"Auto playlist creation failed ({exc}).")
+        return None
+
+    def _add_video_to_playlist(self, youtube: Any, video_id: str, is_short: bool = False) -> str | None:
+        """Add uploaded video to configured playlist, or auto-find/create one if missing/invalid."""
+        playlist_id = (self.config.youtube_playlist_id or "").strip()
+        tried_configured = False
+
+        if playlist_id:
+            tried_configured = True
             try:
                 youtube.playlistItems().insert(
                     part="snippet",
                     body={
                         "snippet": {
-                            "playlistId": self.config.youtube_playlist_id,
+                            "playlistId": playlist_id,
                             "resourceId": {"kind": "youtube#video", "videoId": video_id},
                         }
                     },
                 ).execute()
                 self.quota_manager.record_usage("playlistItems.insert")
+                print(f"Added video {video_id} to playlist {playlist_id}.", flush=True)
+                return playlist_id
             except Exception as exc:
-                print(f"Optional playlist add skipped ({exc}).")
+                err_str = str(exc)
+                if "insufficientPermissions" in err_str or "403" in err_str:
+                    print(
+                        "Playlist add skipped: token lacks youtube.force-ssl scope. "
+                        "Re-run `python main.py --auth-only` and update YOUTUBE_TOKEN_JSON secret.",
+                        flush=True,
+                    )
+                    return None
+                print(f"Configured playlist '{playlist_id}' failed ({exc}); resolving channel playlist...", flush=True)
 
-        return video_id
+        resolved_id = self._resolve_or_create_playlist(youtube, is_short=is_short)
+        if not resolved_id or (tried_configured and resolved_id == playlist_id):
+            return None
+
+        if self.quota_manager.can_afford(50):
+            try:
+                youtube.playlistItems().insert(
+                    part="snippet",
+                    body={
+                        "snippet": {
+                            "playlistId": resolved_id,
+                            "resourceId": {"kind": "youtube#video", "videoId": video_id},
+                        }
+                    },
+                ).execute()
+                self.quota_manager.record_usage("playlistItems.insert")
+                print(f"Added video {video_id} to playlist {resolved_id}.", flush=True)
+                return resolved_id
+            except Exception as exc:
+                print(f"Playlist insert into {resolved_id} failed ({exc}).", flush=True)
+        return None

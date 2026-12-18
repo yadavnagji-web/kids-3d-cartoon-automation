@@ -27,6 +27,22 @@ from src.voice_generator import SceneAudio, VoiceGenerator
 from src.youtube_uploader import YouTubeUploader
 
 
+def _apply_shorts_metadata(story: StoryPackage, extra_hashtags: str = "#Shorts #ViralShorts #KidsShorts") -> None:
+    """Guarantee #Shorts in title/description and viral Shorts tags when uploading Shorts."""
+    if "#shorts" not in story.title.lower():
+        base = story.title.strip()
+        if len(base) > 91:
+            base = base[:91].rstrip(" |,-")
+        story.title = f"{base} #Shorts"[:100]
+    if "#shorts" not in story.description.lower():
+        story.description = f"{story.description}\n\n{extra_hashtags}"[:5000]
+    existing_low = {t.lower() for t in story.tags}
+    for st in ("shorts", "youtube shorts", "viral shorts", "kids shorts"):
+        if st not in existing_low and len(story.tags) < 22:
+            story.tags.append(st)
+            existing_low.add(st)
+
+
 def _slugify(text: str) -> str:
     slug = re.sub(r"[^a-zA-Z0-9]+", "_", text.lower()).strip("_")
     return slug[:40] or "story"
@@ -85,10 +101,7 @@ def _run_draw_color_job(
     )
     story = pkg.to_story_package()
     if cfg.video_format == "shorts":
-        if "#shorts" not in story.title.lower() and len(story.title) <= 92:
-            story.title = f"{story.title} #Shorts"
-        if "#shorts" not in story.description.lower():
-            story.description = f"{story.description}\n\n#Shorts #KidsDrawing"[:5000]
+        _apply_shorts_metadata(story, "#Shorts #KidsDrawing #ViralShorts #LearnColors")
     print(f"Generated Draw & Color Title: {story.title}", flush=True)
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -268,6 +281,8 @@ def run_pipeline(
             continue
 
         story = story_gen.generate_story(idea, dry_run=dry_run)
+        if cfg.video_format == "shorts":
+            _apply_shorts_metadata(story, "#Shorts #3DCartoon #KidsStory #ViralShorts")
         print(f"Generated Original Title: {story.title}")
 
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")

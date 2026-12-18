@@ -167,3 +167,46 @@ def test_quota_manager_per_format_independence(tmp_path: Path) -> None:
     assert qm_long.max_uploads_after_search_today() == 1
 
 
+def test_viral_scoring_and_shorts_seo(tmp_path: Path) -> None:
+    from main import _apply_shorts_metadata
+    from src.trend_finder import _compute_viral_score, _extract_hashtags
+
+    high = _compute_viral_score(views=500000, likes=25000, comments=1200, age_days=10.0)
+    low = _compute_viral_score(views=5000, likes=50, comments=2, age_days=10.0)
+    assert high > low
+
+    tags = _extract_hashtags("Watch #KidsDrawing and #Shorts #ViralKids #kidsdrawing!")
+    assert tags == ["KidsDrawing", "Shorts", "ViralKids"]
+
+    cfg = Config(db_path=tmp_path / "state.db", output_dir=tmp_path / "out", video_format="shorts", story_language="hi")
+    qm = QuotaManager(db_path=cfg.db_path)
+    ideas = TrendFinder(cfg, qm).find_viral_ideas(dry_run=True, content_mode="draw_color")
+    pkg = DrawingGenerator(cfg).generate_lesson(ideas[0], dry_run=True, chapters=1)
+    story = pkg.to_story_package()
+    _apply_shorts_metadata(story)
+    assert "#shorts" in story.title.lower()
+    assert "#shorts" in story.description.lower()
+    assert any(t.lower() == "shorts" for t in story.tags)
+    assert any(t.lower() == "viral shorts" for t in story.tags)
+
+
+def test_auto_playlist_creation_and_insert(tmp_path: Path) -> None:
+    from unittest.mock import MagicMock
+    from src.youtube_uploader import YouTubeUploader
+
+    cfg = Config(db_path=tmp_path / "state.db", output_dir=tmp_path / "out", youtube_playlist_id="", video_format="shorts")
+    qm = QuotaManager(db_path=cfg.db_path)
+    uploader = YouTubeUploader(cfg, qm)
+
+    mock_yt = MagicMock()
+    mock_yt.playlists.return_value.list.return_value.execute.return_value = {"items": []}
+    mock_yt.playlists.return_value.insert.return_value.execute.return_value = {"id": "PL_AUTO_SHORTS_123"}
+    mock_yt.playlistItems.return_value.insert.return_value.execute.return_value = {"id": "PLI_1"}
+
+    pl_id = uploader._add_video_to_playlist(mock_yt, "VID_999", is_short=True)
+    assert pl_id == "PL_AUTO_SHORTS_123"
+    mock_yt.playlists.return_value.insert.assert_called_once()
+    mock_yt.playlistItems.return_value.insert.assert_called_once()
+
+
+

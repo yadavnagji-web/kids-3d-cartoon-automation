@@ -1751,6 +1751,43 @@ def _is_valid_svg_path(path_d: str) -> bool:
     return len(nums) >= 4
 
 
+def _merge_viral_tags(
+    base_tags: list[str],
+    idea: ViralVideoIdea | None,
+    is_short: bool,
+) -> list[str]:
+    """Merge base kids SEO tags, Shorts viral tags, and top-performing reference video tags."""
+    viral_short_tags = [
+        "shorts",
+        "youtube shorts",
+        "viral shorts",
+        "kids shorts",
+        "drawing shorts",
+        "satisfying art",
+        "3d kids shorts",
+    ] if is_short else [
+        "kids cartoon",
+        "3d kids learning",
+        "toddler learning video",
+        "satisfying coloring",
+    ]
+    idea_tags = [str(t).strip() for t in (idea.tags if idea else []) if str(t).strip()]
+    merged: list[str] = []
+    seen: set[str] = set()
+    for tag in base_tags + viral_short_tags + idea_tags:
+        clean = re.sub(r"[<>#]", "", tag).strip()
+        if not clean or len(clean) > 45:
+            continue
+        low = clean.lower()
+        if low in seen:
+            continue
+        seen.add(low)
+        merged.append(clean)
+        if len(merged) >= 22:
+            break
+    return merged
+
+
 class DrawingGenerator:
     """Builds single or multi-chapter Mega DrawingPackage lessons + Gemini AI enrichment."""
 
@@ -1849,20 +1886,31 @@ class DrawingGenerator:
                 )
             )
 
+        is_short = self.config.video_format == "shorts"
         if is_hi:
-            title = f"{bp['subject_hi']} बनाना और रंग भरना सीखें | Draw & Color for Kids | Kidshome"[:100]
-            description = (
-                f"बच्चों के लिए आसान और मज़ेदार ड्राइंग क्लास! आज हम स्टेप-बाय-स्टेप {bp['subject_hi']} ({bp['subject_en']}) "
-                f"बनाना और उसमें सुंदर रंग भरना सीखेंगे।\n\n"
-                f"सिखाए गए रंग: {', '.join(c['name_hi'] + ' (' + c['name_en'] + ')' for c in bp['palette'])}\n"
-                "#KidsDrawing #LearnColors #DrawAndColor #HindiKids #Kidshome"
-            )
+            if is_short:
+                title = f"🎨 जादुई {bp['subject_hi']} Drawing & Colors! ✨ {bp['subject_en']} #Shorts"[:100]
+                description = (
+                    f"✨ सिर्फ 60 सेकंड में प्यारा {bp['subject_hi']} ({bp['subject_en']}) बनाना और रंग भरना सीखें! 🎨\n"
+                    f"सिखाए गए रंग: {', '.join(c['name_hi'] + ' (' + c['name_en'] + ')' for c in bp['palette'])}\n\n"
+                    "रोज़ नए कार्टून और ड्राइंग Shorts के लिए Like & Subscribe करें!\n"
+                    "#Shorts #KidsDrawing #ViralShorts #LearnColors #DrawAndColor #HindiKids #Kidshome"
+                )
+            else:
+                title = f"🎨 {bp['subject_hi']} बनाना और रंग भरना सीखें ✨ Easy {bp['subject_en']} Drawing | Kidshome"[:100]
+                description = (
+                    f"बच्चों के लिए आसान और मज़ेदार ड्राइंग क्लास! आज हम स्टेप-बाय-स्टेप {bp['subject_hi']} ({bp['subject_en']}) "
+                    f"बनाना और उसमें सुंदर रंग भरना सीखेंगे।\n\n"
+                    f"सिखाए गए रंग: {', '.join(c['name_hi'] + ' (' + c['name_en'] + ')' for c in bp['palette'])}\n"
+                    "#KidsDrawing #LearnColors #DrawAndColor #HindiKids #Kidshome #KidsCartoon"
+                )
             tags = [
                 "learn to draw for kids",
                 "drawing and coloring",
                 "draw and color hindi",
                 "kids drawing tutorial",
                 f"how to draw {bp['subject_en'].lower()}",
+                f"{bp['subject_en'].lower()} drawing for kids",
                 "bachon ki drawing",
                 "rang bharna sikhe",
                 "learn colors for kids",
@@ -1872,18 +1920,27 @@ class DrawingGenerator:
             ]
             moral = "हर रोज़ थोड़ी-सी ड्राइंग करने से आपकी कल्पना और रचनात्मकता निखरती है!"
         else:
-            title = f"How to Draw & Color a {bp['subject_en']} Step by Step for Kids | Kidshome"[:100]
-            description = (
-                f"Fun and easy step-by-step drawing and coloring lesson for kids! Learn how to draw a {bp['subject_en']} "
-                f"and fill bright colors.\n\n"
-                f"Colors learned: {', '.join(c['name_en'] for c in bp['palette'])}\n"
-                "#HowToDraw #DrawAndColor #KidsDrawing #LearnColors #Kidshome"
-            )
+            if is_short:
+                title = f"🎨 Easy {bp['subject_en']} Drawing & Colors! ✨ #Shorts #KidsDrawing"[:100]
+                description = (
+                    f"✨ Watch how easy it is to draw & color a cute {bp['subject_en']}! 🎨\n"
+                    f"Colors learned: {', '.join(c['name_en'] for c in bp['palette'])}\n\n"
+                    "#Shorts #HowToDraw #DrawAndColor #KidsDrawing #ViralShorts #LearnColors #Kidshome"
+                )
+            else:
+                title = f"🎨 How to Draw & Color a Cute {bp['subject_en']} Step by Step! ✨ Kids Art | Kidshome"[:100]
+                description = (
+                    f"Fun and easy step-by-step drawing and coloring lesson for kids! Learn how to draw a {bp['subject_en']} "
+                    f"and fill bright colors.\n\n"
+                    f"Colors learned: {', '.join(c['name_en'] for c in bp['palette'])}\n"
+                    "#HowToDraw #DrawAndColor #KidsDrawing #LearnColors #Kidshome"
+                )
             tags = [
                 "how to draw for kids",
                 "draw and color",
                 "coloring for kids",
                 f"how to draw {bp['subject_en'].lower()}",
+                f"{bp['subject_en'].lower()} drawing",
                 "learn colors",
                 "easy drawing step by step",
                 "kids art tutorial",
@@ -2032,13 +2089,13 @@ class DrawingGenerator:
         )
 
         if is_hi:
-            title = f"{len(bps)} आसान ड्राइंग व रंग सीखें: {bps[0]['subject_hi']}, {bps[1]['subject_hi']} | Kids Draw & Color"[:100]
+            title = f"🎨 {len(bps)} मज़ेदार ड्राइंग व रंग सीखें: {bps[0]['subject_hi']}, {bps[1]['subject_hi']} ✨ Kids Drawing"[:100]
             description = (
                 f"बच्चों के लिए {len(bps)}-इन-1 मेगा ड्राइंग और कलरिंग क्लास!\n"
                 f"आज के चित्र: {names_hi}\n\n"
                 f"सिखाए गए रंग: {', '.join(c['name_hi'] + ' (' + c['name_en'] + ')' for c in merged_palette)}\n\n"
                 "रोज़ाना नए आसान ड्राइंग और रंग सीखने के लिए Kidshome को Subscribe करें!\n"
-                "#KidsDrawing #LearnColors #DrawAndColor #HindiKids #Kidshome"
+                "#KidsDrawing #LearnColors #DrawAndColor #HindiKids #KidsCartoon #Kidshome"
             )
             tags = [
                 "learn to draw for kids",
@@ -2055,7 +2112,7 @@ class DrawingGenerator:
             ]
             moral = "हर दिन थोड़ा-सा चित्र बनाना और रंग भरना बच्चों की सोच और रचनात्मकता बढ़ाता है!"
         else:
-            title = f"Learn to Draw & Color {len(bps)} Cute Pictures: {bps[0]['subject_en']} & More | Kidshome"[:100]
+            title = f"🎨 Draw & Color {len(bps)} Cute Pictures: {bps[0]['subject_en']}, {bps[1]['subject_en']} ✨ Kids Art"[:100]
             description = (
                 f"Fun {len(bps)}-in-1 mega step-by-step drawing and coloring video for kids!\n"
                 f"Drawings included: {names_en}\n\n"
@@ -2088,8 +2145,13 @@ class DrawingGenerator:
             chapter_topic_ids=[b["topic_id"] for b in bps],
         )
 
-    def _enhance_with_gemini(self, pkg: DrawingPackage) -> DrawingPackage:
+    def _enhance_with_gemini(
+        self, pkg: DrawingPackage, idea: ViralVideoIdea | None = None
+    ) -> DrawingPackage:
         """Let Gemini freshen YouTube SEO title, description, tags, and step narrations."""
+        is_short = self.config.video_format == "shorts"
+        pkg.tags = _merge_viral_tags(pkg.tags, idea, is_short=is_short)
+
         has_gemini = bool(self.config.gemini_api_key) and "your_gemini" not in self.config.gemini_api_key
         if not has_gemini:
             return pkg
@@ -2102,6 +2164,20 @@ class DrawingGenerator:
                 if is_hi
                 else "Write everything in warm, playful English for kids ages 3-8."
             )
+            viral_ctx = ""
+            if idea is not None:
+                viral_ctx = (
+                    f"\nTop Viral Reference Video in this Category ({idea.view_count:,} views):\n"
+                    f"- Viral Title: {idea.title}\n"
+                    f"- Niche: {idea.niche}\n"
+                    f"- Viral Tags: {', '.join(idea.tags[:12])}\n"
+                    "Use the viral hook style and trending search keywords from this top video so our video ranks alongside it (100% original, never copy verbatim).\n"
+                )
+            shorts_hint = (
+                "\nFORMAT: YouTube SHORTS (vertical, fast-paced)! Make Step 1 narration an exciting 2-second hook ('रुको! देखो...' / 'Wait! Watch what we draw!'), keep every narration punchy (8-14 words), and include '#Shorts' in the title and description."
+                if is_short
+                else "\nFORMAT: Long landscape episode. Keep narration warm and expressive (14-24 words per step)."
+            )
             step_outline = [
                 {
                     "step": s.step_number,
@@ -2113,22 +2189,24 @@ class DrawingGenerator:
                 for s in pkg.steps
             ]
             prompt = f"""
-You are an expert Kids YouTube Drawing & Coloring channel writer (Kidshome).
+You are an expert Kids YouTube Drawing & Coloring SEO strategist and writer (Kidshome).
 {lang_hint}
+{viral_ctx}{shorts_hint}
 
 Title rules:
-- MUST explicitly name 2-3 specific drawing subjects from the steps below (e.g. आम, कार, तितली, Mango, Butterfly) so every video has a unique, searchable title.
+- MUST be high-CTR, curiosity/joy-driven, with 1-2 kid-friendly emojis (🎨✨🌈) and explicitly name 2-3 specific drawing subjects from the steps below (e.g. आम, कार, तितली, Mango, Butterfly) so every video has a unique, searchable title.
 - Do NOT use generic repeated titles like "Mega Art Class: 7 Cute Drawings & Colors for Kids".
 - Strictly use 100% kid-safe, family-friendly words only (no ambiguous, adult, or inappropriate words).
+- Keep title under 85 characters so #Shorts fits cleanly if needed.
 
-Rewrite fresh, energetic, cheerful narrations (1-2 natural sentences each, ~14-24 words per step) and YouTube SEO metadata for these exact {len(pkg.steps)} steps:
+Rewrite fresh, energetic, cheerful narrations and viral YouTube SEO metadata for these exact {len(pkg.steps)} steps:
 {json.dumps(step_outline, ensure_ascii=False)}
 
 Return ONLY valid JSON:
 {{
-  "title": "Unique, kid-safe YouTube title naming specific drawings (under 90 chars)",
-  "description": "Engaging description with 5 hashtags",
-  "tags": ["10 to 12 SEO tags"],
+  "title": "High-CTR, unique, kid-safe viral YouTube title naming specific drawings (under 85 chars)",
+  "description": "Engaging SEO description with viral keywords and 6 hashtags",
+  "tags": ["15 high-volume viral SEO tags mixing English & Hindi/Hinglish kids drawing keywords"],
   "moral": "Short encouraging thought",
   "narrations": ["one string per step in exact same order ({len(pkg.steps)} items)"]
 }}
@@ -2155,7 +2233,8 @@ Return ONLY valid JSON:
             if data.get("description"):
                 pkg.description = str(data["description"]).strip()
             if data.get("tags"):
-                pkg.tags = [str(t).strip() for t in data["tags"] if str(t).strip()][:15]
+                gemini_tags = [str(t).strip() for t in data["tags"] if str(t).strip()]
+                pkg.tags = _merge_viral_tags(gemini_tags, idea, is_short=is_short)
             if data.get("moral"):
                 pkg.moral = str(data["moral"]).strip()
         except Exception as exc:
@@ -2306,19 +2385,32 @@ Ensure at least 2 draw steps and 2 color steps. Every SVG path MUST start with M
             usage_counts=usage_counts,
         )
 
-        # If user asked for a specific unseen topic, synthesize Chapter 1 with Gemini SVG
-        if topic_override:
-            query = topic_override.lower().strip()
+        # Synthesize Chapter 1 with Gemini SVG when a custom topic is given OR when the top viral idea
+        # doesn't match any curated blueprint (so our video is directly related to the #1 viral video).
+        synth_topic = topic_override.strip()
+        if not synth_topic and not dry_run and not idea.video_id.startswith(("draw_fb_", "fallback_")):
+            idea_q = f"{idea.title} {idea.niche}".lower()
+            matched_curated = any(
+                any(kw in idea_q for kw in bp["keywords"])
+                for bp in self._all_blueprints()
+            )
+            if not matched_curated:
+                synth_topic = re.sub(r"#\S+", "", idea.title).strip()[:80]
+
+        if synth_topic and not dry_run:
+            query = synth_topic.lower().strip()
             matched_curated = any(
                 bp["topic_id"] == query or any(kw in query for kw in bp["keywords"])
                 for bp in self._all_blueprints()
             )
-            if not matched_curated and not dry_run:
-                custom_bp = self._try_gemini_custom_blueprint(topic_override)
+            if not matched_curated:
+                custom_bp = self._try_gemini_custom_blueprint(synth_topic)
                 if custom_bp is not None:
                     bps[0] = custom_bp
 
         pkg = self._build_mega_package(bps) if len(bps) > 1 else self._build_local_package(bps[0])
         if not dry_run:
-            pkg = self._enhance_with_gemini(pkg)
+            pkg = self._enhance_with_gemini(pkg, idea=idea)
+        else:
+            pkg.tags = _merge_viral_tags(pkg.tags, idea, is_short=(self.config.video_format == "shorts"))
         return pkg

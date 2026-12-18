@@ -18,6 +18,8 @@ QUOTA_COSTS = {
     "channels.list": 1,
     "playlistItems.list": 1,
     "playlistItems.insert": 50,
+    "playlists.list": 1,
+    "playlists.insert": 50,
     "videos.insert": 1600,
     "thumbnails.set": 50,
 }
@@ -83,7 +85,7 @@ class Config:
             n.strip()
             for n in os.getenv(
                 "TARGET_NICHES",
-                "3d kids bedtime story,3d cartoon moral story for kids,pixar style kids story",
+                "3d kids moral story hindi,3d cartoon story for kids,pixar style kids story,viral kids cartoon story",
             ).split(",")
             if n.strip()
         ]
@@ -93,7 +95,7 @@ class Config:
             n.strip()
             for n in os.getenv(
                 "DRAWING_NICHES",
-                "how to draw and color for kids,learn drawing and fill color for kids,kids drawing and coloring step by step",
+                "how to draw and color for kids,kids drawing and coloring step by step,cute drawing easy for kids,bachon ki drawing color",
             ).split(",")
             if n.strip()
         ]

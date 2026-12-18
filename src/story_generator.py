@@ -98,7 +98,30 @@ _THEMES = [
 ]
 
 
-def _local_dynamic_story(idea: ViralVideoIdea) -> StoryPackage:
+def _merge_story_viral_tags(base_tags: list[str], idea: ViralVideoIdea, is_short: bool) -> list[str]:
+    """Merge story SEO tags, Shorts viral tags, and top-performing reference video tags."""
+    extra_pool = (
+        ["shorts", "youtube shorts", "viral shorts", "3d kids shorts", "cartoon shorts", "hindi kids shorts"]
+        if is_short
+        else ["hindi kahaniya", "3d animated story", "moral stories for kids", "bedtime stories"]
+    )
+    merged: list[str] = []
+    seen: set[str] = set()
+    for tag in base_tags + extra_pool + list(idea.tags):
+        clean = re.sub(r"[<>#]", "", str(tag)).strip()
+        if not clean or len(clean) > 45:
+            continue
+        low = clean.lower()
+        if low in seen:
+            continue
+        seen.add(low)
+        merged.append(clean)
+        if len(merged) >= 22:
+            break
+    return merged
+
+
+def _local_dynamic_story(idea: ViralVideoIdea, is_short: bool = False) -> StoryPackage:
     """Generate a unique, varied 3D kids moral story locally without needing Gemini API."""
     seed_val = int(hashlib.sha256(f"{idea.video_id}:{idea.title}".encode("utf-8")).hexdigest()[:8], 16)
     rng = random.Random(seed_val)
@@ -111,7 +134,10 @@ def _local_dynamic_story(idea: ViralVideoIdea) -> StoryPackage:
     obj = theme["object"]
     obj_title = obj.title()
     title_hook = theme["title_hook"].format(obj_title=obj_title)
-    title = f"{char_name} {title_hook} | 3D Kids Moral Story"[:100]
+    if is_short:
+        title = f"✨ {char_name} {title_hook}! 🦊 3D Kids Story #Shorts"[:100]
+    else:
+        title = f"✨ {char_name} {title_hook} | 3D Cartoon Moral Story for Kids"[:100]
 
     character_sheet = f"{char_name}: 3D Pixar-style {char_desc}; {friend_name}: 3D Pixar-style {friend_desc}."
     moral = f"Remember, {theme['lesson']}!"
@@ -171,13 +197,17 @@ def _local_dynamic_story(idea: ViralVideoIdea) -> StoryPackage:
         "children cartoon",
         "storytime for kids",
     ]
-    extra_tags = [t.strip() for t in idea.tags if t.strip() and t.lower() not in base_tags][:5]
-    tags = (base_tags + extra_tags)[:15]
+    tags = _merge_story_viral_tags(base_tags, idea, is_short=is_short)
 
+    hashtags = (
+        "#Shorts #3DCartoon #KidsStory #ViralShorts #MoralStory #KidsAnimation"
+        if is_short
+        else "#3DCartoon #KidsStory #MoralStory #BedtimeStory #KidsAnimation"
+    )
     description = (
         f"Join {char_name} and {friend_name} in {setting_name} for a heartwarming 3D cartoon moral story!\n"
         f"Moral of the story: {moral}\n\n"
-        "#3DCartoon #KidsStory #MoralStory #BedtimeStory #KidsAnimation"
+        f"{hashtags}"
     )
     thumbnail_prompt = (
         f"Vibrant 3D Pixar-style {char_desc} and {friend_desc} in {setting_desc} with a glowing {obj}, joyful expression"
@@ -201,9 +231,10 @@ class StoryGenerator:
         self.config = config
 
     def generate_story(self, idea: ViralVideoIdea, dry_run: bool = False) -> StoryPackage:
+        is_short = self.config.video_format == "shorts"
         has_gemini = bool(self.config.gemini_api_key) and "your_gemini" not in self.config.gemini_api_key
         if not has_gemini:
-            return _local_dynamic_story(idea)
+            return _local_dynamic_story(idea, is_short=is_short)
 
         try:
             client = genai.Client(api_key=self.config.gemini_api_key)
@@ -212,7 +243,12 @@ class StoryGenerator:
             word_target = (
                 "750 to 900 Hindi words (so the voiceover is at least 5 minutes long, about 42-50 Hindi words per scene)"
                 if is_landscape
-                else "100 to 130 words"
+                else "85 to 115 words (fast-paced, punchy YouTube Shorts storytelling with a 2-second hook in Scene 1)"
+            )
+            shorts_instruction = (
+                "\nFORMAT: YouTube SHORTS! Start Scene 1 with an attention-grabbing 2-second hook, include '#Shorts' in the title and description, and add viral Shorts tags."
+                if is_short
+                else ""
             )
             lang_instruction = (
                 "Write the title, description, tags, moral, and ALL scene narrations in natural, warm, kid-friendly HINDI (Devanagari script). Keep visual_prompt in English."
@@ -221,21 +257,21 @@ class StoryGenerator:
             )
 
             prompt = f"""
-You are an expert 3D Pixar / Homework Headquarters style children's story writer and YouTube Kids SEO strategist.
-Inspired by (but DO NOT copy) this viral video / channel theme:
+You are an expert 3D Pixar / Homework Headquarters style children's story writer and viral YouTube Kids SEO strategist.
+Inspired by (but DO NOT copy) this top viral video in the category ({idea.view_count:,} views):
 - Viral Title: {idea.title}
 - Niche: {idea.niche}
-- Reference Tags: {", ".join(idea.tags[:10])}
+- Reference Tags: {", ".join(idea.tags[:12])}
 
 Style Reference: Warm family, school, and friendship 3D animated stories like Homework Headquarters (relatable kid & family characters, cozy warm amber/cream/sky-blue color palette, emotional life lessons on kindness, teamwork, honesty, or helping family).
-{lang_instruction}
+{lang_instruction}{shorts_instruction}
 
-Create a 100% ORIGINAL, heartwarming 3D cartoon moral story for kids (ages 5-11).
+Create a 100% ORIGINAL, heartwarming, high-retention 3D cartoon moral story for kids (ages 5-11).
 Return ONLY valid JSON matching this exact schema:
 {{
-  "title": "Catchy YouTube title under 90 chars",
-  "description": "Engaging YouTube description with 5 relevant hashtags",
-  "tags": ["12 to 15 SEO tags for YouTube"],
+  "title": "High-CTR, curiosity-driven viral YouTube title with 1-2 emojis under 85 chars",
+  "description": "Engaging YouTube description with viral keywords and 6 relevant hashtags",
+  "tags": ["15 high-volume viral SEO tags mixing English and Hindi/Hinglish kids story keywords"],
   "moral": "One sentence moral of the story",
   "character_sheet": "Detailed consistent 3D Pixar/Homework Headquarters style human kid & family character descriptions",
   "thumbnail_prompt": "Vibrant warm 3D cartoon thumbnail scene description",
@@ -276,10 +312,11 @@ Generate exactly {scene_count} scenes. Keep total narration around {word_target}
                 for s in data["scenes"]
             ]
 
+            raw_tags = [str(t) for t in data.get("tags", [])]
             return StoryPackage(
                 title=str(data["title"])[:100],
                 description=str(data["description"]),
-                tags=[str(t) for t in data.get("tags", [])][:15],
+                tags=_merge_story_viral_tags(raw_tags, idea, is_short=is_short),
                 moral=str(data.get("moral", "")),
                 character_sheet=str(data.get("character_sheet", "")),
                 thumbnail_prompt=str(data.get("thumbnail_prompt", "")),
@@ -287,4 +324,4 @@ Generate exactly {scene_count} scenes. Keep total narration around {word_target}
             )
         except Exception as exc:
             print(f"Gemini unavailable ({exc}); using local dynamic story generator.")
-            return _local_dynamic_story(idea)
+            return _local_dynamic_story(idea, is_short=is_short)
