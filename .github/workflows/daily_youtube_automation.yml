@@ -97,9 +97,7 @@ jobs:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           YOUTUBE_CLIENT_SECRETS_JSON: ${{ secrets.YOUTUBE_CLIENT_SECRETS_JSON }}
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
-          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-          ELEVENLABS_VOICE_ID: ${{ vars.ELEVENLABS_VOICE_ID || 'pNInz6obpgDQGcFmaJgB' }}
-          TTS_PROVIDER: elevenlabs_auto
+          TTS_PROVIDER: edge
           EDGE_TTS_VOICE: hi-IN-SwaraNeural
           CONTENT_MODE: glitter_whiteboard
           VIDEO_FORMAT: landscape

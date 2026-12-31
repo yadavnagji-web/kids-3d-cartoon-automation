@@ -282,6 +282,8 @@ def test_authentic_story_bank_guardrail_and_rotation(tmp_path: Path) -> None:
     ok, reason = validate_authentic_story(specs, pkg.title)
     assert ok is True, reason
     assert t1.verified_source in pkg.description
+    assert len(pkg.tags) >= 12
+    assert "#" in pkg.description
 
     bad_specs = [
         WhiteboardSceneSpec(i, "T", "S", "यह नफरत फैलाने वाली गलत कहानी है और दंगा फैलाओ।", "prompt")

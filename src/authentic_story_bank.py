@@ -41,6 +41,8 @@ class AuthenticStoryTopic:
     verified_facts: list[str]
     moral_hi: str
     tags: list[str] = field(default_factory=list)
+    viral_hook_hi: str = ""
+    viral_title_hi: str = ""
 
 
 # Strictly vetted, authentic, unifying Indian historical, scientific & classical moral stories
@@ -467,8 +469,123 @@ def _build_offline_scenes(topic: AuthenticStoryTopic) -> list[WhiteboardSceneSpe
     return scenes
 
 
+VIRAL_HOOK_MAP: dict[str, tuple[str, str]] = {
+    "veer_bala_kalibai": (
+        "13 साल की बच्ची ने काट दी ट्रक की रस्सी!",
+        "13 साल की बच्ची ने गुरु के लिए काट दी ट्रक की रस्सी! | वीर बाला कालीबाई की सच्ची कहानी",
+    ),
+    "dr_apj_abdul_kalam_childhood": (
+        "अख़बार बेचकर बने मिसाइल मैन!",
+        "अख़बार बेचने वाला लड़का कैसे बना मिसाइल मैन? | Dr. APJ Abdul Kalam की सच्ची कहानी",
+    ),
+    "savitribai_phule_education": (
+        "भारत का पहला बालिका स्कूल!",
+        "विरोध के बीच कैसे खोला भारत का पहला बालिका स्कूल? | सावित्रीबाई फुले की सच्ची गाथा",
+    ),
+    "rani_laxmibai_childhood": (
+        "मनु कैसे बनी झाँसी की रानी?",
+        "बचपन की मनु कैसे बनी झाँसी की वीर रानी लक्ष्मीबाई? | साहस की सच्ची कहानी",
+    ),
+    "chatur_khargosh_aur_sher": (
+        "नन्हे खरगोश ने शेर को कैसे हराया?",
+        "नन्हे खरगोश ने घमंडी शेर को बुद्धि से कैसे हराया? | पंचतंत्र की प्रसिद्ध कहानी",
+    ),
+    "ekta_me_bal_kabootar": (
+        "जाल लेकर आसमान में उड़ गए कबूतर!",
+        "शिकारी का पूरा जाल लेकर कैसे उड़े कबूतर? | एकता में बल (पंचतंत्र की सीख)",
+    ),
+    "swami_vivekananda_fearless": (
+        "साँप सामने था फिर भी नहीं हिले!",
+        "जब ध्यान में बैठे बालक नरेंद्र के पास आ गया साँप! | स्वामी विवेकानंद की सच्ची कहानी",
+    ),
+    "major_dhyan_chand_hockey": (
+        "चाँदनी रात में हॉकी का जादू!",
+        "चाँदनी रात में अभ्यास करके कैसे बने हॉकी के जादूगर? | मेजर ध्यानचंद की सच्ची कहानी",
+    ),
+    "sir_cv_raman_discovery": (
+        "समुद्र नीला क्यों है? एक सवाल!",
+        "समुद्र नीला क्यों दिखता है? एक सवाल ने दिलाया नोबेल पुरस्कार! | Sir CV Raman",
+    ),
+    "kalpana_chawla_space": (
+        "करनाल से अंतरिक्ष की उड़ान!",
+        "कॉपी में जहाज़ बनाने वाली लड़की कैसे पहुँची अंतरिक्ष? | कल्पना चावला की सच्ची कहानी",
+    ),
+    "imaandar_lakadhara": (
+        "सोने की कुल्हाड़ी क्यों ठुकराई?",
+        "गरीब लकड़हारे ने सोने की कुल्हाड़ी लेने से क्यों मना किया? | ईमानदारी की अनमोल कहानी",
+    ),
+    "birbal_ki_khichdi": (
+        "आग के बिना कैसे पकी खिचड़ी?",
+        "बिना आग के बीरबल ने खिचड़ी कैसे पकाई? | अकबर-बीरबल की सबसे चतुर कहानी",
+    ),
+    "srinivasa_ramanujan_maths": (
+        "स्लेट से गणित का जादू!",
+        "बिना कागज़ सिर्फ स्लेट से दुनिया को चौंका दिया! | श्रीनिवास रामानुजन की सच्ची कहानी",
+    ),
+    "bandar_aur_magarmachh": (
+        "बंदर ने अपनी जान कैसे बचाई?",
+        "नदी के बीच फंसे बंदर ने मगरमच्छ से जान कैसे बचाई? | पंचतंत्र की सुपरहिट कहानी",
+    ),
+    "jagadish_chandra_bose": (
+        "क्या पेड़-पौधों में भी जान है?",
+        "पौधे भी महसूस करते हैं! दुनिया को चौंकाने वाले भारतीय वैज्ञानिक | जगदीश चंद्र बसु",
+    ),
+    "vikram_sarabhai_isro": (
+        "साइकिल से रॉकेट तक का सफर!",
+        "साइकिल पर रॉकेट ले जाकर कैसे बनाई ISRO की नींव? | डॉ. विक्रम साराभाई की कहानी",
+    ),
+    "tenali_rama_water_well": (
+        "चोरों से करवाई बगीचे की सिंचाई!",
+        "तेनालीराम ने चोरों से ही करवा ली पूरे बगीचे की सिंचाई! | बुद्धिमानी की मज़ेदार कहानी",
+    ),
+    "pyasa_kaua_parishram": (
+        "प्यासे कौए की कमाल की तरकीब!",
+        "प्यासे कौए ने एक-एक कंकड़ से कैसे बुझाई प्यास? | बुद्धि और मेहनत की अमर कहानी",
+    ),
+    "bhamashah_deshprem": (
+        "देश के लिए सब कुछ दान कर दिया!",
+        "जब मातृभूमि के लिए दानवीर भामाशाह ने लुटाया अपना पूरा खज़ाना! | सच्ची ऐतिहासिक कहानी",
+    ),
+    "shravan_kumar_seva": (
+        "माता-पिता की अद्भुत सेवा!",
+        "कंधे पर काँवड़ उठाकर कराई तीर्थ यात्रा! | श्रवण कुमार की मातृ-पितृ भक्ति कथा",
+    ),
+}
+
+HIGH_SEARCH_HINDI_TAGS = [
+    "hindi kahani",
+    "hindi moral story",
+    "sachhi kahani",
+    "whiteboard animation hindi",
+    "colorful whiteboard story",
+    "inspirational story in hindi",
+    "motivational hindi story",
+    "heart touching hindi story",
+    "indian history story",
+    "students motivational story",
+    "hindi storytelling",
+    "real life inspirational story",
+]
+
+
+def get_viral_hook(topic: AuthenticStoryTopic) -> str:
+    if topic.viral_hook_hi:
+        return topic.viral_hook_hi
+    if topic.topic_id in VIRAL_HOOK_MAP:
+        return VIRAL_HOOK_MAP[topic.topic_id][0]
+    return topic.subtitle_hi
+
+
+def get_viral_title(topic: AuthenticStoryTopic) -> str:
+    if topic.viral_title_hi:
+        return topic.viral_title_hi
+    if topic.topic_id in VIRAL_HOOK_MAP:
+        return VIRAL_HOOK_MAP[topic.topic_id][1]
+    return f"{topic.title_hi} | {topic.subtitle_hi} | सच्ची प्रेरणादायक कहानी"
+
+
 class AuthenticWhiteboardStoryGenerator:
-    """Generates fact-grounded, respectful, 10-12 scene Hindi whiteboard stories via Gemini."""
+    """Generates fact-grounded, high-CTR viral SEO, respectful 10-scene Hindi whiteboard stories via Gemini."""
 
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -480,22 +597,16 @@ class AuthenticWhiteboardStoryGenerator:
         target_scenes: int = 10,
     ) -> tuple[StoryPackage, list[WhiteboardSceneSpec]]:
         scenes: list[WhiteboardSceneSpec] | None = None
-        yt_title = f"{topic.title_hi} | {topic.subtitle_hi} | Colorful Whiteboard Story"
+        yt_title = get_viral_title(topic)[:98]
         yt_desc = (
-            f"{topic.title_hi} — {topic.subtitle_hi}\n\n"
-            f"इस रंगीन और चमकदार व्हाइटबोर्ड एनिमेशन वीडियो में जानिए '{topic.title_hi}' की प्रामाणिक व प्रेरणादायक कहानी।\n\n"
-            f"प्रामाणिक स्रोत (Authentic Source): {topic.verified_source}\n"
-            f"कहानी की सीख: {topic.moral_hi}\n\n"
-            f"#HindiStory #WhiteboardAnimation #InspirationalStory #IndianHistory #MoralStory"
+            f"✨ {yt_title}\n\n"
+            f"इस चमकदार और रंगीन व्हाइटबोर्ड एनिमेशन वीडियो में देखिए '{topic.title_hi}' की 100% सच्ची, प्रामाणिक और दिल छू लेने वाली कहानी। "
+            f"अंत तक ज़रूर देखें और इस अनमोल सीख को अपने परिवार व दोस्तों के साथ शेयर करें!\n\n"
+            f"📚 प्रामाणिक स्रोत (Authentic Source): {topic.verified_source}\n"
+            f"💡 कहानी की सीख: {topic.moral_hi}\n\n"
+            f"#HindiKahani #InspirationalStory #WhiteboardAnimation #MotivationalStory #SachhiKahani #IndianHistory #MoralStoryInHindi #ViralHindiStory"
         )
-        yt_tags = list(dict.fromkeys([
-            *topic.tags,
-            "hindi whiteboard animation",
-            "colorful whiteboard story",
-            "real hindi story",
-            "moral story in hindi",
-            "authentic indian story",
-        ]))
+        yt_tags = list(dict.fromkeys([*topic.tags, *HIGH_SEARCH_HINDI_TAGS]))[:22]
 
         use_gemini = (
             not dry_run
@@ -572,9 +683,9 @@ STRICT AUTHENTICITY & HARMONY RULES:
 
 Return ONLY valid JSON with this exact schema:
 {{
-  "youtube_title": "Catchy respectful Hindi YouTube title (max 85 chars)",
-  "youtube_description": "Engaging 2-paragraph Hindi description with hashtags",
-  "tags": ["tag1", "tag2", "tag3", "tag4", "tag5", "tag6", "tag7", "tag8"],
+  "youtube_title": "High-CTR curiosity-driven respectful Hindi+Hinglish YouTube title (65-88 chars, emotional hook + topic name, NO false clickbait)",
+  "youtube_description": "Engaging 2-paragraph Hindi description starting with a curiosity hook, plus 8 trending Hindi storytelling hashtags",
+  "tags": ["12 high-search-volume Hindi and Hinglish YouTube SEO tags"],
   "scenes": [
     {{
       "scene_number": 1,

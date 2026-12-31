@@ -22,7 +22,7 @@ import cv2
 import numpy as np
 
 from config import Config
-from src.authentic_story_bank import AuthenticStoryTopic, WhiteboardSceneSpec
+from src.authentic_story_bank import AuthenticStoryTopic, WhiteboardSceneSpec, get_viral_hook
 from src.voice_generator import SceneAudio
 
 W, H = 1920, 1080
@@ -485,8 +485,25 @@ class GlitterWhiteboardRenderer:
         print(f"  Rendered Glitter Scene {sid:02d}/{total_scenes:02d} ({scene_dur:.2f}s)", flush=True)
 
     def render_thumbnail(self, topic: AuthenticStoryTopic, hero_color_png: Path, out_thumb: Path, work_dir: Path) -> Path:
-        """Render a high-CTR 1280x720 Glittering Colorful Hindi YouTube Thumbnail with channel logo."""
-        hero_b64 = "data:image/png;base64," + base64.b64encode(hero_color_png.read_bytes()).decode("ascii")
+        """Render a high-CTR Viral 1280x720 Glittering Colorful Hindi YouTube Thumbnail with channel logo."""
+        # Auto-crop hero artwork tightly to its visible subject so the character fills the thumbnail BIG on mobile!
+        hero_img = cv2.imread(str(hero_color_png), cv2.IMREAD_UNCHANGED)
+        if hero_img is not None and hero_img.ndim == 3 and hero_img.shape[2] == 4:
+            ys, xs = np.where(hero_img[:, :, 3] > 60)
+            if len(xs) > 50:
+                pad_x = max(16, int((xs.max() - xs.min()) * 0.06))
+                pad_y = max(16, int((ys.max() - ys.min()) * 0.06))
+                x1, y1 = max(0, int(xs.min()) - pad_x), max(0, int(ys.min()) - pad_y)
+                x2, y2 = min(hero_img.shape[1], int(xs.max()) + pad_x), min(hero_img.shape[0], int(ys.max()) + pad_y)
+                cropped = hero_img[y1:y2, x1:x2]
+                ok, buf = cv2.imencode(".png", cropped)
+                hero_bytes = buf.tobytes() if ok else hero_color_png.read_bytes()
+            else:
+                hero_bytes = hero_color_png.read_bytes()
+        else:
+            hero_bytes = hero_color_png.read_bytes()
+        hero_b64 = "data:image/png;base64," + base64.b64encode(hero_bytes).decode("ascii")
+        viral_hook = get_viral_hook(topic)
         logo_tag = ""
         if self.config.logo_path.exists():
             lb64 = "data:image/png;base64," + base64.b64encode(self.config.logo_path.read_bytes()).decode("ascii")
@@ -496,35 +513,46 @@ class GlitterWhiteboardRenderer:
 * {{ box-sizing: border-box; }}
 html, body {{ margin: 0; padding: 0; width: 1280px; height: 720px; overflow: hidden;
   font-family: 'Noto Sans Devanagari', 'Nirmala UI', 'Mangal', sans-serif;
-  background: radial-gradient(circle at 28% 35%, #FFF8DC 0%, #FFE082 32%, #FF80AB 70%, #4A148C 100%); }}
-.frame {{ position: relative; width: 1280px; height: 720px; border: 12px solid #FFD54F; }}
-.hero-card {{ position: absolute; right: 24px; top: 34px; width: 700px; height: 628px;
-  background: radial-gradient(circle, #FFFFFF 55%, #FFF3E0 100%); border-radius: 34px;
-  border: 6px solid #FFD54F; box-shadow: 0 18px 45px rgba(42,10,68,0.45); overflow: hidden;
+  background: radial-gradient(circle at 72% 48%, #FFF59D 0%, #FF6D00 32%, #AD1457 68%, #1A0538 100%); }}
+.frame {{ position: relative; width: 1280px; height: 720px; border: 12px solid #FFD740; }}
+.burst {{ position: absolute; right: -40px; top: -40px; width: 820px; height: 800px;
+  background: repeating-conic-gradient(from 0deg, rgba(255,255,255,0.22) 0deg 10deg, transparent 10deg 20deg);
+  border-radius: 50%; }}
+.hero-card {{ position: absolute; right: 24px; top: 34px; width: 675px; height: 628px;
+  background: radial-gradient(circle, #FFFFFF 58%, #FFF8E1 100%); border-radius: 34px;
+  border: 7px solid #FFD740; box-shadow: 0 0 42px rgba(255,215,64,0.85), 0 18px 45px rgba(0,0,0,0.55); overflow: hidden;
   display: flex; align-items: center; justify-content: center; }}
 .hero-card img {{ width: 108%; height: 108%; object-fit: contain; }}
-.left-box {{ position: absolute; left: 36px; top: 55px; width: 515px; display: flex; flex-direction: column; gap: 22px; }}
-.tag {{ display: inline-block; width: fit-content; background: linear-gradient(135deg, #FF6D00, #D500F9);
-  color: #FFF; font-size: 26px; font-weight: 800; padding: 10px 24px; border-radius: 999px; border: 3px solid #FFD54F; }}
-.title {{ font-size: 64px; font-weight: 900; line-height: 1.18; color: #FFFFFF;
-  text-shadow: 0 5px 0 #311B92, 0 10px 25px rgba(0,0,0,0.65); }}
-.sub {{ background: rgba(34,14,62,0.92); color: #FFE082; font-size: 28px; font-weight: 700;
-  padding: 14px 22px; border-radius: 18px; border: 3px solid #FFD54F; }}
-.logo {{ position: absolute; left: 36px; bottom: 26px; width: 112px; height: 112px; border-radius: 22px;
-  border: 4px solid #FFD54F; background: #FFF; object-fit: contain; }}
-.star {{ position: absolute; color: #FFD700; font-size: 46px; text-shadow: 0 0 16px #FFF, 0 0 28px #FFAB00; }}
+.left-box {{ position: absolute; left: 32px; top: 34px; width: 540px; display: flex; flex-direction: column; gap: 18px; }}
+.tag {{ display: inline-block; width: fit-content; background: linear-gradient(135deg, #FF1744, #FF9100);
+  color: #FFF; font-size: 27px; font-weight: 900; padding: 10px 24px; border-radius: 999px;
+  border: 3px solid #FFF59D; box-shadow: 0 6px 20px rgba(0,0,0,0.45); }}
+.hook {{ font-size: 70px; font-weight: 900; line-height: 1.12; color: #FFEE58;
+  -webkit-text-stroke: 2.5px #1A0538;
+  text-shadow: 0 6px 0 #1A0538, 0 0 28px rgba(255,215,0,0.7), 0 12px 26px rgba(0,0,0,0.85); }}
+.title-bar {{ background: linear-gradient(135deg, rgba(22,6,48,0.95), rgba(74,10,64,0.95)); color: #FFFFFF;
+  font-size: 32px; font-weight: 800; padding: 14px 22px; border-radius: 18px; border: 3.5px solid #FFD740;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.5); }}
+.bottom-strip {{ position: absolute; left: 32px; bottom: 26px; display: flex; align-items: center; gap: 16px; }}
+.logo {{ width: 106px; height: 106px; border-radius: 22px; border: 4px solid #FFD740; background: #FFF; object-fit: contain;
+  box-shadow: 0 8px 22px rgba(0,0,0,0.5); }}
+.pill {{ background: linear-gradient(135deg, #00E5FF, #00B0FF); color: #0A0E24; font-size: 22px; font-weight: 900;
+  padding: 10px 20px; border-radius: 14px; border: 3px solid #FFFFFF; box-shadow: 0 6px 18px rgba(0,0,0,0.45); }}
+.star {{ position: absolute; color: #FFF59D; font-size: 52px; text-shadow: 0 0 18px #FFF, 0 0 32px #FFD600; }}
 </style></head><body><div class="frame">
+  <div class="burst"></div>
   <div class="hero-card"><img src="{hero_b64}" /></div>
   <div class="left-box">
-    <div class="tag">✦ सच्ची और प्रेरणादायक कहानी ✦</div>
-    <div class="title">{topic.title_hi}</div>
-    <div class="sub">{topic.subtitle_hi}</div>
+    <div class="tag">🔥 सच्ची कहानी • ज़रूर देखें</div>
+    <div class="hook">{viral_hook}</div>
+    <div class="title-bar">✦ {topic.title_hi}</div>
   </div>
-  {logo_tag}
-  <div class="star" style="top:18px; left:525px;">✦</div>
-  <div class="star" style="bottom:32px; right:40px; font-size:58px;">✦</div>
-  <div class="star" style="top:42px; right:42px; color:#00E5FF;">✦</div>
-  <div class="star" style="bottom:140px; left:470px; color:#FF4081;">✦</div>
+  <div class="bottom-strip">{logo_tag}<div class="pill">✨ COLORFUL WHITEBOARD</div></div>
+  <div class="star" style="top:14px; left:545px;">✦</div>
+  <div class="star" style="bottom:26px; right:34px; font-size:66px;">✦</div>
+  <div class="star" style="top:36px; right:38px; color:#00E5FF;">✦</div>
+  <div class="star" style="bottom:155px; left:495px; color:#FF80AB; font-size:44px;">✦</div>
+  <div class="star" style="top:280px; right:670px; color:#FFD740; font-size:42px;">✦</div>
 </div></body></html>"""
         out_thumb.parent.mkdir(parents=True, exist_ok=True)
         _screenshot_html(html, 1280, 720, work_dir / "thumb.html", out_thumb)
