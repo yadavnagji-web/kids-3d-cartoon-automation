@@ -1,38 +1,43 @@
-name: Daily Kids Draw & Color YouTube Automation
+name: Daily 5 AM IST Glittering Whiteboard & YouTube Automation
 
 on:
   schedule:
-    # Backup schedule at 23:42 UTC (05:12 AM IST) off-peak minute in case Vercel Cron is delayed
-    - cron: "42 23 * * *"
+    # Runs automatically every morning at 5:00 AM IST (23:30 UTC previous day) — PC does NOT need to be ON
+    - cron: "30 23 * * *"
   workflow_dispatch:
     inputs:
       mode:
-        description: "Run mode (daily-quota uploads 1 video/day)"
+        description: "Run mode"
         required: true
-        default: "daily-quota"
+        default: "once"
         type: choice
         options:
-          - daily-quota
           - once
+          - daily-quota
       dry_run:
         description: "Dry run without uploading to YouTube"
         required: true
         default: false
         type: boolean
-      chapters:
-        description: "Drawings per mega video (7 = ~7.5-8.5 min)"
-        required: true
-        default: "7"
-        type: string
       video_type:
         description: "Which video(s) to generate & upload"
         required: true
-        default: "both"
+        default: "glitter_whiteboard"
         type: choice
         options:
-          - both
-          - long_only
-          - short_only
+          - glitter_whiteboard
+          - draw_color_both
+          - all
+      topic:
+        description: "Optional specific authentic Hindi story topic (leave blank for auto-rotation)"
+        required: false
+        default: ""
+        type: string
+      chapters:
+        description: "Drawings per draw_color mega video (only for draw_color)"
+        required: true
+        default: "7"
+        type: string
 
 permissions:
   contents: read
@@ -82,8 +87,47 @@ jobs:
       - name: Run unit tests
         run: python -m pytest tests -q
 
-      - name: Generate & Upload Daily Drawing Video (1/day)
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.video_type != 'short_only' }}
+      - name: Generate & Upload Daily 5 AM IST Glittering Colorful Whiteboard Story (Not Made for Kids)
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.video_type == 'glitter_whiteboard' || inputs.video_type == 'all' }}
+        env:
+          CI: "true"
+          PYTHONUNBUFFERED: "1"
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-3.5-flash-lite
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          YOUTUBE_CLIENT_SECRETS_JSON: ${{ secrets.YOUTUBE_CLIENT_SECRETS_JSON }}
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ vars.ELEVENLABS_VOICE_ID || 'pNInz6obpgDQGcFmaJgB' }}
+          TTS_PROVIDER: elevenlabs_auto
+          EDGE_TTS_VOICE: hi-IN-SwaraNeural
+          CONTENT_MODE: glitter_whiteboard
+          VIDEO_FORMAT: landscape
+          STORY_LANGUAGE: hi
+          MAX_VIDEOS_PER_DAY: "1"
+          YOUTUBE_DAILY_QUOTA_LIMIT: "10000"
+          YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS || 'public' }}
+          YOUTUBE_MADE_FOR_KIDS: "false"
+          YOUTUBE_CONTAINS_SYNTHETIC_MEDIA: "true"
+          YOUTUBE_CATEGORY_ID: "27"
+          YOUTUBE_DEFAULT_LANGUAGE: "hi"
+          YOUTUBE_PLAYLIST_ID: ${{ vars.YOUTUBE_PLAYLIST_ID || '' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SOCIAL_WEBHOOK_URL: ${{ secrets.SOCIAL_WEBHOOK_URL }}
+        run: |
+          TOPIC_ARG=""
+          if [ -n "${{ inputs.topic }}" ]; then
+            TOPIC_ARG="--topic ${{ inputs.topic }}"
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python -u main.py --pipeline glitter_whiteboard --mode once --dry-run --cleanup-work $TOPIC_ARG
+          else
+            python -u main.py --pipeline glitter_whiteboard --mode once --cleanup-work $TOPIC_ARG
+          fi
+
+      - name: Generate & Upload Draw & Color Video (Optional Manual Dispatch, Not Made for Kids)
+        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.video_type == 'draw_color_both' || inputs.video_type == 'all') }}
         env:
           CI: "true"
           PYTHONUNBUFFERED: "1"
@@ -97,14 +141,14 @@ jobs:
           STORY_LANGUAGE: hi
           EDGE_TTS_VOICE: hi-IN-SwaraNeural
           DRAWING_CHAPTERS: ${{ inputs.chapters || '7' }}
-          MAX_VIDEOS_PER_DAY: "1"
+          MAX_VIDEOS_PER_DAY: "2"
           YOUTUBE_DAILY_QUOTA_LIMIT: "10000"
           YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS || 'public' }}
-          YOUTUBE_MADE_FOR_KIDS: "true"
+          YOUTUBE_MADE_FOR_KIDS: "false"
           YOUTUBE_CONTAINS_SYNTHETIC_MEDIA: "true"
           YOUTUBE_CATEGORY_ID: "27"
           YOUTUBE_DEFAULT_LANGUAGE: "hi"
-          YOUTUBE_PLAYLIST_ID: ${{ vars.YOUTUBE_PLAYLIST_ID || 'PLLhHu3IggvuM' }}
+          YOUTUBE_PLAYLIST_ID: ${{ vars.YOUTUBE_PLAYLIST_ID || '' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SOCIAL_WEBHOOK_URL: ${{ secrets.SOCIAL_WEBHOOK_URL }}
@@ -113,37 +157,4 @@ jobs:
             python -u main.py --pipeline draw_color --mode once --dry-run --cleanup-work
           else
             python -u main.py --pipeline draw_color --mode once --cleanup-work
-          fi
-
-      - name: Generate & Upload Daily Drawing Short (1/day)
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.video_type != 'long_only' }}
-        env:
-          CI: "true"
-          PYTHONUNBUFFERED: "1"
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: gemini-3.5-flash-lite
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-          YOUTUBE_CLIENT_SECRETS_JSON: ${{ secrets.YOUTUBE_CLIENT_SECRETS_JSON }}
-          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
-          CONTENT_MODE: draw_color
-          VIDEO_FORMAT: shorts
-          STORY_LANGUAGE: hi
-          EDGE_TTS_VOICE: hi-IN-SwaraNeural
-          DRAWING_CHAPTERS: "1"
-          MAX_VIDEOS_PER_DAY: "1"
-          YOUTUBE_DAILY_QUOTA_LIMIT: "10000"
-          YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS || 'public' }}
-          YOUTUBE_MADE_FOR_KIDS: "true"
-          YOUTUBE_CONTAINS_SYNTHETIC_MEDIA: "true"
-          YOUTUBE_CATEGORY_ID: "27"
-          YOUTUBE_DEFAULT_LANGUAGE: "hi"
-          YOUTUBE_PLAYLIST_ID: ${{ vars.YOUTUBE_PLAYLIST_ID || 'PLLhHu3IggvuM' }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          SOCIAL_WEBHOOK_URL: ${{ secrets.SOCIAL_WEBHOOK_URL }}
-        run: |
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
-            python -u main.py --pipeline draw_color --mode once --chapters 1 --dry-run --cleanup-work
-          else
-            python -u main.py --pipeline draw_color --mode once --chapters 1 --cleanup-work
           fi

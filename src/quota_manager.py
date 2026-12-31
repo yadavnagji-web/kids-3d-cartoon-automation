@@ -86,6 +86,15 @@ class QuotaManager:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS whiteboard_history (
+                    topic_id TEXT PRIMARY KEY,
+                    use_count INTEGER NOT NULL DEFAULT 1,
+                    last_used_at TEXT NOT NULL
+                )
+                """
+            )
 
     def record_usage(self, operation: str, units: int | None = None) -> int:
         """Record YouTube API quota units consumed for an operation."""
@@ -207,3 +216,27 @@ class QuotaManager:
         with self._connect() as conn:
             rows = conn.execute("SELECT topic_id, use_count FROM drawing_history").fetchall()
         return {str(r[0]): int(r[1]) for r in rows}
+
+    def record_whiteboard_topic(self, topic_id: str) -> None:
+        """Record an authentic whiteboard story topic_id so future days do not repeat it."""
+        tid = topic_id.strip()
+        if not tid:
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO whiteboard_history (topic_id, use_count, last_used_at)
+                VALUES (?, 1, ?)
+                ON CONFLICT(topic_id) DO UPDATE SET
+                    use_count = whiteboard_history.use_count + 1,
+                    last_used_at = excluded.last_used_at
+                """,
+                (tid, now),
+            )
+
+    def get_used_whiteboard_topics(self) -> set[str]:
+        """Return set of previously uploaded authentic whiteboard topic_ids."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT topic_id FROM whiteboard_history").fetchall()
+        return {str(r[0]) for r in rows}

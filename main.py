@@ -12,10 +12,16 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from config import Config, load_config
+from src.authentic_story_bank import (
+    AuthenticWhiteboardStoryGenerator,
+    select_next_authentic_topic,
+)
 from src.blender_renderer import BlenderRenderer
 from src.drawing_generator import CURATED_BLUEPRINTS, DrawingGenerator, DrawingPackage
 from src.drawing_renderer import DrawingRenderer
 from src.fal_video_generator import FalVideoGenerator
+from src.glitter_art_pipeline import build_all_scene_art
+from src.glitter_whiteboard_renderer import SCENE_GAP_SEC, GlitterWhiteboardRenderer
 from src.premiere_exporter import export_premiere_xml
 from src.quota_manager import QuotaManager
 from src.social_promoter import promote_uploaded_video
@@ -151,6 +157,68 @@ def _run_draw_color_job(
     return story, final_video, thumbnail_path, job_dir, pkg.chapter_topic_ids
 
 
+def _run_glitter_whiteboard_job(
+    cfg: Config,
+    voice_gen: VoiceGenerator,
+    assembler: VideoAssembler,
+    dry_run: bool,
+    topic_override: str,
+    used_topics: set[str],
+    cleanup_work: bool = False,
+) -> tuple[StoryPackage, Path, Path, Path, str]:
+    """Run one complete Authentic Glittering Colorful Hindi Whiteboard Story job."""
+    topic = select_next_authentic_topic(used_topics, topic_override=topic_override)
+    print(f"Selected Authentic Story: {topic.title_hi} (Source: {topic.verified_source})", flush=True)
+
+    wb_gen = AuthenticWhiteboardStoryGenerator(cfg)
+    story, specs = wb_gen.generate(topic, dry_run=dry_run, target_scenes=10)
+    print(f"Generated Whiteboard Title: {story.title}", flush=True)
+
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    job_dir = cfg.output_dir / f"{stamp}_whiteboard_{_slugify(topic.topic_id)}"
+    assets_work = job_dir / "work"
+
+    audios = voice_gen.generate_scene_audio(story.scenes, assets_work)
+
+    # Auto-add exact YouTube Chapters synced to scene timestamps
+    chapter_lines = []
+    cursor = 0.0
+    audio_map = {a.scene_number: a for a in audios}
+    for sp in specs:
+        chapter_lines.append(f"{_format_chapter_ts(cursor)} {sp.title_hi}")
+        dur = audio_map[sp.scene_number].duration_seconds if sp.scene_number in audio_map else 0.0
+        cursor += dur + SCENE_GAP_SEC
+    if chapter_lines:
+        story.description = f"{story.description}\n\nवीडियो अध्याय (Chapters):\n" + "\n".join(chapter_lines)
+        story.description = story.description[:5000]
+
+    art_list = build_all_scene_art(cfg, specs, topic.topic_id, assets_work, dry_run=dry_run)
+    wb_renderer = GlitterWhiteboardRenderer(cfg)
+    prebuilt_segments = wb_renderer.render_episode(specs, art_list, audios, assets_work)
+    thumbnail_path = wb_renderer.render_thumbnail(topic, art_list[0][0], job_dir / "thumbnail.png", assets_work)
+
+    final_video = assembler.assemble(
+        [],
+        audios,
+        assets_work,
+        job_dir / "final_video.mp4",
+        prebuilt_segments=prebuilt_segments,
+    )
+
+    seo_txt = (
+        f"Title:\n{story.title}\n\n"
+        f"Authentic Source:\n{topic.verified_source}\n\n"
+        f"Description:\n{story.description}\n\n"
+        f"Tags:\n{', '.join(story.tags)}\n"
+    )
+    (job_dir / "youtube_seo.txt").write_text(seo_txt, encoding="utf-8")
+
+    if cleanup_work and assets_work.exists():
+        shutil.rmtree(assets_work, ignore_errors=True)
+
+    return story, final_video, thumbnail_path, job_dir, topic.topic_id
+
+
 def run_pipeline(
     mode: str = "once",
     dry_run: bool = False,
@@ -203,6 +271,51 @@ def run_pipeline(
     veo_gen = VeoVideoGenerator(cfg)
     fal_gen = FalVideoGenerator(cfg)
     assembler = VideoAssembler(cfg)
+
+    if active_pipeline == "glitter_whiteboard":
+        used_wb = qm.get_used_whiteboard_topics()
+        story, final_video, thumbnail_path, job_dir, topic_id = _run_glitter_whiteboard_job(
+            cfg=cfg,
+            voice_gen=voice_gen,
+            assembler=assembler,
+            dry_run=dry_run,
+            topic_override=active_topic,
+            used_topics=used_wb,
+            cleanup_work=auto_cleanup,
+        )
+        print(f"Glitter Whiteboard Video rendered: {final_video}", flush=True)
+        video_id = uploader.upload(
+            final_video,
+            thumbnail_path,
+            story,
+            dry_run=dry_run,
+            category_id=cfg.youtube_category_id or "27",
+        )
+        if auto_cleanup and final_video.exists() and not dry_run:
+            shutil.rmtree(job_dir, ignore_errors=True)
+        status = "dry_run" if dry_run else "uploaded"
+        if not dry_run:
+            qm.record_whiteboard_topic(topic_id)
+            promo = promote_uploaded_video(
+                cfg,
+                video_id=video_id,
+                title=story.title,
+                description=story.description,
+                tags=story.tags,
+                dry_run=dry_run,
+            )
+            if promo:
+                print(f"Auto-promotion results: {promo}", flush=True)
+        qm.record_video_run(
+            source_video_id=f"wb_{topic_id}_{datetime.now().strftime('%Y%m%d')}",
+            source_title=topic_id,
+            niche="glitter_whiteboard_hindi",
+            generated_title=story.title,
+            status=status,
+            uploaded_video_id=video_id,
+        )
+        print(f"Completed ({status}): Video ID = {video_id}", flush=True)
+        return
 
     print(f"Searching viral kids ideas (pipeline: {active_pipeline}, target count: {target_count})...")
     ideas = trend_finder.find_viral_ideas(dry_run=dry_run, content_mode=active_pipeline)
@@ -400,9 +513,9 @@ def main() -> None:
     parser.add_argument("--auth-only", action="store_true", help="Authenticate YouTube OAuth and save token.json.")
     parser.add_argument(
         "--pipeline",
-        choices=["story", "draw_color"],
+        choices=["story", "draw_color", "glitter_whiteboard"],
         default="",
-        help="'story' generates 3D moral stories; 'draw_color' generates Learn-to-Draw & Fill-Color videos.",
+        help="'glitter_whiteboard' creates authentic colorful Hindi whiteboard stories; 'draw_color' creates drawing lessons; 'story' creates 3D stories.",
     )
     parser.add_argument(
         "--topic",

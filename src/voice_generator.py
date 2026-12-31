@@ -46,8 +46,23 @@ class VoiceGenerator:
         self.config = config
 
     async def _edge_tts_save(self, text: str, out_path: Path) -> None:
-        communicate = edge_tts.Communicate(text, self.config.edge_tts_voice, rate="-5%")
-        await communicate.save(str(out_path))
+        clean_text = text.replace("—", ",").replace("–", ",").strip()
+        last_err: Exception | None = None
+        for attempt in range(3):
+            try:
+                communicate = edge_tts.Communicate(
+                    clean_text,
+                    self.config.edge_tts_voice,
+                    rate="-5%",
+                    boundary="WordBoundary",
+                )
+                await communicate.save(str(out_path))
+                return
+            except Exception as exc:
+                last_err = exc
+                await asyncio.sleep(1.5 * (attempt + 1))
+        if last_err is not None:
+            raise last_err
 
     def _elevenlabs_save(self, text: str, out_path: Path) -> None:
         url = f"https://api.elevenlabs.io/v1/text-to-speech/{self.config.elevenlabs_voice_id}"
@@ -58,9 +73,14 @@ class VoiceGenerator:
         payload = {
             "text": text,
             "model_id": "eleven_multilingual_v2",
-            "voice_settings": {"stability": 0.45, "similarity_boost": 0.75},
+            "voice_settings": {
+                "stability": 0.55,
+                "similarity_boost": 0.78,
+                "style": 0.30,
+                "use_speaker_boost": True,
+            },
         }
-        resp = requests.post(url, headers=headers, json=payload, timeout=60)
+        resp = requests.post(url, headers=headers, json=payload, timeout=90)
         resp.raise_for_status()
         out_path.write_bytes(resp.content)
 
@@ -79,14 +99,32 @@ class VoiceGenerator:
         work_dir.mkdir(parents=True, exist_ok=True)
         provider = self.config.tts_provider.lower()
         results: list[SceneAudio] = []
+        elevenlabs_exhausted = False
 
         for scene in scenes:
             out_path = work_dir / f"scene_{scene.scene_number:02d}.mp3"
-            if provider == "elevenlabs" and self.config.elevenlabs_api_key:
-                self._elevenlabs_save(scene.narration, out_path)
+            used_edge = False
+            if provider in ("elevenlabs", "elevenlabs_auto") and self.config.elevenlabs_api_key and not elevenlabs_exhausted:
+                try:
+                    self._elevenlabs_save(scene.narration, out_path)
+                except Exception as exc:
+                    print(
+                        f"ElevenLabs unavailable/quota reached on scene {scene.scene_number} ({exc}); "
+                        f"auto-falling back to free Edge-TTS ({self.config.edge_tts_voice}).",
+                        flush=True,
+                    )
+                    elevenlabs_exhausted = True
+                    used_edge = True
             elif provider == "openai" and self.config.openai_api_key:
-                self._openai_tts_save(scene.narration, out_path)
+                try:
+                    self._openai_tts_save(scene.narration, out_path)
+                except Exception as exc:
+                    print(f"OpenAI TTS fallback on scene {scene.scene_number}: {exc}", flush=True)
+                    used_edge = True
             else:
+                used_edge = True
+
+            if used_edge:
                 asyncio.run(self._edge_tts_save(scene.narration, out_path))
 
             duration = get_audio_duration(out_path)

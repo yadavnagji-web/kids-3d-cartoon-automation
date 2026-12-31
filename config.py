@@ -40,7 +40,7 @@ class Config:
     youtube_daily_quota_limit: int = int(os.getenv("YOUTUBE_DAILY_QUOTA_LIMIT", "10000"))
     max_videos_per_day: int = int(os.getenv("MAX_VIDEOS_PER_DAY", "1"))
     youtube_privacy_status: str = os.getenv("YOUTUBE_PRIVACY_STATUS", "private")
-    youtube_made_for_kids: bool = os.getenv("YOUTUBE_MADE_FOR_KIDS", "true").lower() == "true"
+    youtube_made_for_kids: bool = os.getenv("YOUTUBE_MADE_FOR_KIDS", "false").lower() == "true"
     youtube_contains_synthetic_media: bool = os.getenv("YOUTUBE_CONTAINS_SYNTHETIC_MEDIA", "true").lower() == "true"
     youtube_category_id: str = os.getenv("YOUTUBE_CATEGORY_ID", "")
     youtube_playlist_id: str = os.getenv("YOUTUBE_PLAYLIST_ID", "")

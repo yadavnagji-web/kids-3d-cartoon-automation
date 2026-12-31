@@ -65,9 +65,9 @@ def trigger_daily_workflow() -> tuple[int, dict]:
     dispatch_payload = {
         "ref": WORKFLOW_REF,
         "inputs": {
-            "mode": "daily-quota",
+            "mode": "once",
             "dry_run": "false",
-            "chapters": "7",
+            "video_type": "glitter_whiteboard",
         },
     }
     d_status, d_body = _github_request(dispatch_url, token, method="POST", payload=dispatch_payload)

@@ -252,4 +252,76 @@ def test_fal_video_generator_queue_flow(tmp_path: Path, monkeypatch) -> None:
     mock_run.assert_called_once()
 
 
+def test_made_for_kids_default_is_false() -> None:
+    cfg = Config()
+    assert cfg.youtube_made_for_kids is False
+
+
+def test_authentic_story_bank_guardrail_and_rotation(tmp_path: Path) -> None:
+    from src.authentic_story_bank import (
+        AUTHENTIC_STORY_BANK,
+        AuthenticWhiteboardStoryGenerator,
+        WhiteboardSceneSpec,
+        select_next_authentic_topic,
+        validate_authentic_story,
+    )
+
+    assert len(AUTHENTIC_STORY_BANK) >= 20
+    for t in AUTHENTIC_STORY_BANK:
+        assert t.verified_source
+        assert len(t.verified_facts) >= 3
+
+    qm = QuotaManager(db_path=tmp_path / "state.db")
+    t1 = select_next_authentic_topic(qm.get_used_whiteboard_topics())
+    qm.record_whiteboard_topic(t1.topic_id)
+    t2 = select_next_authentic_topic(qm.get_used_whiteboard_topics())
+    assert t1.topic_id != t2.topic_id
+
+    cfg = Config(db_path=tmp_path / "state.db", output_dir=tmp_path / "out")
+    pkg, specs = AuthenticWhiteboardStoryGenerator(cfg).generate(t1, dry_run=True)
+    ok, reason = validate_authentic_story(specs, pkg.title)
+    assert ok is True, reason
+    assert t1.verified_source in pkg.description
+
+    bad_specs = [
+        WhiteboardSceneSpec(i, "T", "S", "यह नफरत फैलाने वाली गलत कहानी है और दंगा फैलाओ।", "prompt")
+        for i in range(1, 7)
+    ]
+    bad_ok, _ = validate_authentic_story(bad_specs, "Bad")
+    assert bad_ok is False
+
+
+def test_elevenlabs_auto_fallback_to_edge_tts(tmp_path: Path, monkeypatch) -> None:
+    from src.story_generator import Scene
+    from src.voice_generator import VoiceGenerator
+
+    cfg = Config(
+        db_path=tmp_path / "state.db",
+        output_dir=tmp_path / "out",
+        tts_provider="elevenlabs_auto",
+        elevenlabs_api_key="fake_key",
+    )
+    vg = VoiceGenerator(cfg)
+    called_edge = []
+
+    def fail_elevenlabs(text: str, out_path: Path) -> None:
+        raise RuntimeError("402 quota exceeded")
+
+    async def fake_edge(text: str, out_path: Path) -> None:
+        called_edge.append(text)
+        out_path.write_bytes(b"fake_mp3")
+
+    monkeypatch.setattr(vg, "_elevenlabs_save", fail_elevenlabs)
+    monkeypatch.setattr(vg, "_edge_tts_save", fake_edge)
+    monkeypatch.setattr("src.voice_generator.get_audio_duration", lambda p: 3.5)
+
+    audios = vg.generate_scene_audio(
+        [Scene(1, "कहानी एक", "p1", "warm"), Scene(2, "कहानी दो", "p2", "warm")],
+        tmp_path / "work",
+    )
+    assert len(audios) == 2
+    assert len(called_edge) == 2
+
+
+
 
